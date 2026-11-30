@@ -22,12 +22,16 @@ public:
     CoreState state() const noexcept { return state_; }
     GuestMemory& memory() noexcept { return memory_; }
     hle::ThreadScheduler& scheduler() noexcept { return scheduler_; }
+    uint64_t activeThreadId() const noexcept { return activeThreadId_; }
 
 private:
     GuestMemory memory_;
     Aarch64Cpu cpu_;
     hle::SvcDispatcher svcDispatcher_;
     hle::ThreadScheduler scheduler_;
+    uint64_t activeThreadId_{0};
+
+    bool switchToNextThread() noexcept;
     CoreState state_{CoreState::Stopped};
 };
 
