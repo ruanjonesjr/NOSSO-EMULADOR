@@ -1,13 +1,37 @@
 # NOSSO-EMULADOR
 
-Projeto independente de emulação para Android.
+Projeto independente de emulação para Android, com implementação própria em C++ e Java. O código não utiliza outro emulador como base.
 
-## Objetivos
-- Integração Vulkan nativa para Android.
-- Backend gráfico C++.
-- Integração JNI.
-- Desenvolvimento de CPU, GPU e HLE.
-- Suporte à arquitetura ARM64.
+## O que existe no repositório
 
-## Estado
-Em desenvolvimento.
+- Aplicativo Android com SurfaceView e integração JNI.
+- Backend Vulkan Android que cria uma Surface, seleciona uma fila gráfica/apresentação, cria swapchain e apresenta um frame de limpeza.
+- Memória convidada paginada com permissões de leitura, escrita e execução.
+- Interpretador AArch64 inicial: branches, ADR/ADRP, MOVN/MOVZ/MOVK, ADD/SUB imediato e shifted-register, operações lógicas shifted-register, LDR/STR unsigned imediato, loads signed e LDP/STP.
+- Estruturas iniciais HLE: objetos-base, tabela de handles e dispatcher SVC.
+- Leitor PFS0, decoder LZ4 raw-block, parser de segmentos NSO e carregador NSO com mapeamento de páginas.
+- Seletor de arquivos Android para carregar um NSO descompactado.
+
+## Limitações importantes
+
+Este repositório **ainda não é um emulador funcional de Nintendo Switch e não executa jogos**.
+
+O backend Vulkan atual apenas apresenta um frame de cor sólida. Não há tradução de comandos gráficos do console para Vulkan, shaders, GPU virtual, gestão de memória gráfica ou sincronização gráfica do convidado.
+
+O carregador NSO aceita um executável NSO descompactado. Ele não descriptografa NCA, não resolve relocations/imports, não carrega o sistema operacional do console e não prepara os serviços necessários para iniciar um jogo. Arquivos NSP/XCI comerciais não podem ser executados por esta implementação.
+
+O interpretador AArch64 cobre apenas um subconjunto de instruções. O kernel/HLE ainda não implementa os serviços reais do sistema. Áudio, controles de jogo, scheduler completo, sistema de arquivos montado e interface de biblioteca de jogos também não estão prontos.
+
+## Próximas etapas técnicas
+
+1. Expandir a ISA AArch64, exceções, contexto, atomics e operações SIMD/FP.
+2. Implementar loader completo, relocations, imports, NRO e formatos de contêiner adicionais.
+3. Implementar scheduler, sincronização, memória compartilhada e serviços HLE.
+4. Implementar sistema de arquivos do console e gerenciamento de chaves/conteúdo por fluxos legais e documentados.
+5. Implementar GPU virtual e tradução de comandos gráficos para Vulkan Android.
+6. Implementar áudio, controles, interface de jogos e gerenciamento do ciclo de vida.
+7. Criar testes automatizados e, após completar a integração solicitada, compilar e validar em hardware Android real.
+
+## Compilação
+
+A compilação foi deixada manual durante a fase de implementação. Nenhum APK é declarado funcional ou testado até passar pela compilação e validação no dispositivo.
