@@ -6,9 +6,8 @@
 
 namespace nosso::fs {
 namespace {
-bool alignedRange(uint32_t offset, uint32_t size) {
-    return (offset % GuestMemory::PageSize) == 0 &&
-           (size % GuestMemory::PageSize) == 0 && size != 0;
+uint64_t pageAlign(uint64_t value) {
+    return (value + GuestMemory::PageSize - 1) & ~(GuestMemory::PageSize - 1);
 }
 
 bool addOverflow(uint64_t a, uint64_t b, uint64_t& result) {
@@ -44,12 +43,12 @@ NsoLoadResult NsoLoader::load(EmulatorCore& core, const NsoImage& image,
 
     for (const NsoSegment* segment : segments) {
         if (segment->memorySize == 0) continue;
-        if (!alignedRange(segment->memoryOffset, segment->memorySize) ||
+        if ((segment->memoryOffset % GuestMemory::PageSize) != 0 ||
             segment->bytes.size() != segment->memorySize) return result;
 
         uint64_t start = 0, end = 0;
         if (addOverflow(imageBase, segment->memoryOffset, start) ||
-            addOverflow(start, segment->memorySize, end)) return result;
+            addOverflow(start, pageAlign(segment->memorySize), end)) return result;
         ranges.push_back({start, end});
         imageEnd = std::max(imageEnd, end);
         if (segment == &image.text()) hasText = true;
@@ -61,8 +60,7 @@ NsoLoadResult NsoLoader::load(EmulatorCore& core, const NsoImage& image,
     for (size_t i = 1; i < ranges.size(); ++i)
         if (ranges[i].begin < ranges[i - 1].end) return result;
 
-    uint64_t bssSize = (uint64_t{image.bssSize()} + GuestMemory::PageSize - 1) &
-                       ~(GuestMemory::PageSize - 1);
+    const uint64_t bssSize = pageAlign(image.bssSize());
     const uint64_t bssStart = imageEnd;
     uint64_t bssEnd = 0, stackEnd = 0;
     if (addOverflow(bssStart, bssSize, bssEnd) ||
@@ -82,13 +80,14 @@ NsoLoadResult NsoLoader::load(EmulatorCore& core, const NsoImage& image,
         const NsoSegment& segment = *segments[i];
         if (segment.memorySize == 0) continue;
         const uint64_t address = imageBase + segment.memoryOffset;
-        if (!core.mapGuestMemory(address, segment.memorySize, MemoryPermission::ReadWrite)) {
+        const uint64_t mappedSize = pageAlign(segment.memorySize);
+        if (!core.mapGuestMemory(address, mappedSize, MemoryPermission::ReadWrite)) {
             ok = false;
             break;
         }
-        mapped.push_back({address, address + segment.memorySize});
+        mapped.push_back({address, address + mappedSize});
         ok = core.loadCode(address, segment.bytes.data(), segment.bytes.size()) &&
-             core.memory().protect(address, segment.memorySize, permissions[i]);
+             core.memory().protect(address, mappedSize, permissions[i]);
     }
 
     if (ok && bssSize != 0) {
