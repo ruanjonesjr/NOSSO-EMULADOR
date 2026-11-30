@@ -89,6 +89,22 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // ADR / ADRP: PC-relative address generation.
+    if ((ins & 0x9F000000U) == 0x10000000U ||
+        (ins & 0x9F000000U) == 0x90000000U) {
+        const bool pageRelative = (ins & 0x80000000U) != 0;
+        const uint64_t immediateBits = (uint64_t{(ins >> 5) & 0x7FFFFU} << 2) |
+                                       ((ins >> 29) & 3U);
+        const int64_t immediate = static_cast<int64_t>(signExtend(immediateBits, 21));
+        const uint64_t base = pageRelative ? (pc & ~uint64_t{0xFFF}) : pc;
+        const uint64_t value = pageRelative
+            ? static_cast<uint64_t>(static_cast<int64_t>(base) + (immediate << 12))
+            : static_cast<uint64_t>(static_cast<int64_t>(base) + immediate);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        if (rd != 31) x[rd] = value;
+        return true;
+    }
+
     // MOVZ / MOVK
     if ((ins & 0x7F800000U) == 0x52800000U || (ins & 0x7F800000U) == 0x72800000U) {
         const bool keep = (ins & 0x7F800000U) == 0x72800000U;
@@ -116,6 +132,69 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         uint64_t value = subtract ? left - immediate : left + immediate;
         if (!is64) value = static_cast<uint32_t>(value);
         if (rd == 31) sp = value; else x[rd] = value;
+        return true;
+    }
+
+    // MOVN / MOVZ / MOVK wide-immediate instructions.
+    if ((ins & 0x7F800000U) == 0x12800000U ||
+        (ins & 0x7F800000U) == 0x52800000U ||
+        (ins & 0x7F800000U) == 0x72800000U) {
+        const unsigned opc = (ins >> 29) & 3U;
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned shift = ((ins >> 21) & 3U) * 16U;
+        if ((!is64 && shift >= 32) || opc == 1U) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = uint64_t{0xFFFF} << shift;
+        const uint64_t immediate = uint64_t{(ins >> 5) & 0xFFFFU} << shift;
+        uint64_t value = immediate;
+        if (opc == 0U) value = ~immediate;
+        else if (opc == 3U) value = (rd == 31 ? 0 : x[rd]) & ~mask | immediate;
+        if (!is64) value = static_cast<uint32_t>(value);
+        if (rd != 31) x[rd] = value;
+        return true;
+    }
+
+    // Logical shifted-register: AND, ORR, EOR and ANDS.
+    if ((ins & 0x1F000000U) == 0x0A000000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned opc = (ins >> 29) & 3U;
+        const bool invert = ((ins >> 21) & 1U) != 0;
+        const unsigned shiftType = (ins >> 22) & 3U;
+        const unsigned amount = (ins >> 10) & 0x3FU;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        if (invert || shiftType == 3U || (!is64 && amount >= 32)) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        uint64_t right = (rm == 31 ? 0 : x[rm]) & mask;
+        if (shiftType == 0U) right = (right << amount) & mask;
+        else if (shiftType == 1U) right >>= amount;
+        else if (amount != 0) {
+            const unsigned width = is64 ? 64U : 32U;
+            const bool sign = ((right >> (width - 1U)) & 1U) != 0;
+            right = (right >> amount) | (sign ? (mask << (width - amount)) : 0);
+        }
+        const uint64_t left = (rn == 31 ? 0 : x[rn]) & mask;
+        uint64_t value = 0;
+        if (opc == 0U || opc == 3U) value = left & right;
+        else if (opc == 1U) value = left | right;
+        else value = left ^ right;
+        value &= mask;
+        if (rd != 31 && opc != 3U) x[rd] = value;
+        if (opc == 3U) {
+            n = ((value >> (is64 ? 63U : 31U)) & 1U) != 0;
+            z = value == 0;
+            c = false;
+            v = false;
+        }
         return true;
     }
 
