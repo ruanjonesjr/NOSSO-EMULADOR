@@ -1,5 +1,8 @@
 #include "Aarch64Cpu.hpp"
 
+#include <array>
+#include <cstring>
+
 namespace nosso {
 namespace {
 uint64_t signExtend(uint64_t value, unsigned bits) {
@@ -36,7 +39,7 @@ bool Aarch64Cpu::conditionPassed(uint8_t condition) const noexcept {
     }
 }
 
-bool Aarch64Cpu::execute(uint32_t ins, GuestMemory&, CpuRunResult& result) {
+bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result) {
     // NOP
     if (ins == 0xD503201FU) return true;
 
@@ -113,6 +116,63 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory&, CpuRunResult& result) {
         uint64_t value = subtract ? left - immediate : left + immediate;
         if (!is64) value = static_cast<uint32_t>(value);
         if (rd == 31) sp = value; else x[rd] = value;
+        return true;
+    }
+
+    // ADD/SUB shifted register (LSL, LSR or ASR; no flag update).
+    if ((ins & 0x1F200000U) == 0x0B000000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool subtract = ((ins >> 30) & 1U) != 0;
+        const unsigned shiftType = (ins >> 22) & 3U;
+        const unsigned amount = (ins >> 10) & 0x3FU;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        if ((!is64 && amount >= 32) || shiftType == 3U) return false;
+        uint64_t right = (rm == 31 ? 0 : x[rm]) & mask;
+        if (shiftType == 0U) right = (right << amount) & mask;
+        else if (shiftType == 1U) right >>= amount;
+        else if (amount != 0) {
+            const unsigned width = is64 ? 64U : 32U;
+            const uint64_t sign = (right >> (width - 1U)) & 1U;
+            right = (right >> amount) | (sign ? (mask << (width - amount)) : 0);
+        }
+        const uint64_t left = (rn == 31 ? 0 : x[rn]) & mask;
+        const uint64_t value = (subtract ? left - right : left + right) & mask;
+        if (rd != 31) x[rd] = value;
+        return true;
+    }
+
+    // Unsigned-immediate LDR/STR (byte, halfword, word and doubleword).
+    if ((ins & 0x3B000000U) == 0x39000000U) {
+        const unsigned sizeLog2 = (ins >> 30) & 3U;
+        const unsigned width = 1U << sizeLog2;
+        const unsigned opc = (ins >> 22) & 3U;
+        if (opc > 1U) return false;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint64_t base = rn == 31 ? sp : x[rn];
+        const uint64_t address = base + (uint64_t{(ins >> 10) & 0xFFFU} * width);
+        std::array<uint8_t, 8> bytes{};
+        if (opc == 0U) {
+            const uint64_t value = rt == 31 ? 0 : x[rt];
+            std::memcpy(bytes.data(), &value, width);
+            if (!memory.write(address, bytes.data(), width)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+        } else {
+            if (!memory.read(address, bytes.data(), width)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+            uint64_t value = 0;
+            std::memcpy(&value, bytes.data(), width);
+            if (rt != 31) x[rt] = value;
+        }
         return true;
     }
 
