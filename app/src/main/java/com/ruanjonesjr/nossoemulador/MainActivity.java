@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
         TextView output = new TextView(this);
         output.setTextSize(15);
         output.setPadding(24, 24, 24, 24);
-        output.setText("NOSSO-EMULADOR\\nInicializando Vulkan Android...");
+        output.setText("NOSSO-EMULADOR\nInicializando Vulkan Android...");
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
             try {
                 result = nativeProbe();
             } catch (Throwable error) {
-                result = "Falha ao consultar Vulkan:\\n" + error;
+                result = "Falha ao consultar Vulkan:\n" + error;
             }
             final String text = result;
             runOnUiThread(() -> output.setText(text));
