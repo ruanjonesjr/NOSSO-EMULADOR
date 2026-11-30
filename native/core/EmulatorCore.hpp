@@ -32,12 +32,10 @@ public:
     bool wakeGuestThread(uint64_t threadId);
     bool terminateGuestThread(uint64_t threadId);
     CoreState state() const noexcept { return state_; }
-    GuestMemory& memory() noexcept { return memory_; }
     hle::ThreadScheduler& scheduler() noexcept { return scheduler_; }
     uint64_t activeThreadId() const noexcept { return activeThreadId_; }
 
 private:
-    GuestMemory memory_;
     Aarch64Cpu cpu_;
     hle::SvcDispatcher svcDispatcher_;
     hle::ThreadScheduler scheduler_;
