@@ -24,6 +24,7 @@ class KernelSession final : public KernelObject {
 public:
     static constexpr size_t MaxPayloadSize = 1024U * 1024U;
     static constexpr size_t MaxTransferredObjects = 64;
+    static constexpr size_t MaxQueuedMessages = 64;
 
     static std::pair<std::shared_ptr<KernelSession>, std::shared_ptr<KernelSession>> createPair();
 
