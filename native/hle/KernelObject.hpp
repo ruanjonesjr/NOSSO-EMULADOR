@@ -11,7 +11,8 @@ enum class KernelObjectType : uint8_t {
     Thread,
     SharedMemory,
     TransferMemory,
-    Session
+    Session,
+    Process
 };
 
 class KernelObject {
