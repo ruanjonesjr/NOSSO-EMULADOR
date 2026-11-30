@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Aarch64Cpu.hpp"
+#include "../hle/SvcDispatcher.hpp"
 
 #include <cstdint>
 
@@ -16,12 +17,14 @@ public:
     bool loadCode(uint64_t address, const void* bytes, size_t size);
     bool start(uint64_t entryPoint, uint64_t stackPointer = 0) noexcept;
     CpuRunResult runSlice(uint64_t instructionBudget);
+    bool registerSvc(uint32_t svcId, hle::SvcDispatcher::Handler handler);
     CoreState state() const noexcept { return state_; }
     GuestMemory& memory() noexcept { return memory_; }
 
 private:
     GuestMemory memory_;
     Aarch64Cpu cpu_;
+    hle::SvcDispatcher svcDispatcher_;
     CoreState state_{CoreState::Stopped};
 };
 
