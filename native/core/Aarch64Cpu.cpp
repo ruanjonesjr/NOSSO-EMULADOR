@@ -1,0 +1,158 @@
+#include "Aarch64Cpu.hpp"
+
+namespace nosso {
+namespace {
+uint64_t signExtend(uint64_t value, unsigned bits) {
+    const uint64_t sign = uint64_t{1} << (bits - 1);
+    return (value ^ sign) - sign;
+}
+}
+
+void Aarch64Cpu::reset(uint64_t entryPoint, uint64_t stackPointer) noexcept {
+    x.fill(0);
+    pc = entryPoint;
+    sp = stackPointer;
+    n = z = c = v = false;
+}
+
+bool Aarch64Cpu::conditionPassed(uint8_t condition) const noexcept {
+    switch (condition & 0xFU) {
+    case 0x0: return z;
+    case 0x1: return !z;
+    case 0x2: return c;
+    case 0x3: return !c;
+    case 0x4: return n;
+    case 0x5: return !n;
+    case 0x6: return v;
+    case 0x7: return !v;
+    case 0x8: return c && !z;
+    case 0x9: return !c || z;
+    case 0xA: return n == v;
+    case 0xB: return n != v;
+    case 0xC: return !z && (n == v);
+    case 0xD: return z || (n != v);
+    case 0xE: return true;
+    default: return false;
+    }
+}
+
+bool Aarch64Cpu::execute(uint32_t ins, GuestMemory&, CpuRunResult& result) {
+    // NOP
+    if (ins == 0xD503201FU) return true;
+
+    // SVC #imm16: stop the current slice and hand the exception to HLE.
+    if ((ins & 0xFFE0001FU) == 0xD4000001U) {
+        result.reason = CpuStopReason::SupervisorCall;
+        result.exceptionCode = (ins >> 5) & 0xFFFFU;
+        return false;
+    }
+
+    // BRK #imm16
+    if ((ins & 0xFFE0001FU) == 0xD4200000U) {
+        result.reason = CpuStopReason::Breakpoint;
+        result.exceptionCode = (ins >> 5) & 0xFFFFU;
+        return false;
+    }
+
+    // B / BL immediate
+    if ((ins & 0x7C000000U) == 0x14000000U) {
+        const bool link = (ins & 0x80000000U) != 0;
+        const int64_t offset = static_cast<int64_t>(signExtend(ins & 0x03FFFFFFU, 26) << 2);
+        if (link) x[30] = pc + 4;
+        pc = static_cast<uint64_t>(static_cast<int64_t>(pc) + offset);
+        return true;
+    }
+
+    // B.cond
+    if ((ins & 0xFF000010U) == 0x54000000U) {
+        if (conditionPassed(static_cast<uint8_t>(ins & 0xFU))) {
+            const int64_t offset = static_cast<int64_t>(signExtend((ins >> 5) & 0x7FFFFU, 19) << 2);
+            pc = static_cast<uint64_t>(static_cast<int64_t>(pc) + offset);
+        }
+        return true;
+    }
+
+    // CBZ / CBNZ (32- and 64-bit)
+    if ((ins & 0x7E000000U) == 0x34000000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool nonzero = ((ins >> 24) & 1U) != 0;
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint64_t value = rt == 31 ? 0 : x[rt];
+        const bool isZero = is64 ? value == 0 : static_cast<uint32_t>(value) == 0;
+        if (isZero != nonzero) {
+            const int64_t offset = static_cast<int64_t>(signExtend((ins >> 5) & 0x7FFFFU, 19) << 2);
+            pc = static_cast<uint64_t>(static_cast<int64_t>(pc) + offset);
+        }
+        return true;
+    }
+
+    // MOVZ / MOVK
+    if ((ins & 0x7F800000U) == 0x52800000U || (ins & 0x7F800000U) == 0x72800000U) {
+        const bool keep = (ins & 0x7F800000U) == 0x72800000U;
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned shift = ((ins >> 21) & 3U) * 16U;
+        if (!is64 && shift >= 32) return false;
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = uint64_t{0xFFFF} << shift;
+        const uint64_t immediate = uint64_t{(ins >> 5) & 0xFFFFU} << shift;
+        uint64_t value = keep && rd != 31 ? (x[rd] & ~mask) | immediate : immediate;
+        if (!is64) value = static_cast<uint32_t>(value);
+        if (rd != 31) x[rd] = value;
+        return true;
+    }
+
+    // ADD/SUB immediate (without flag update)
+    if ((ins & 0x1F000000U) == 0x11000000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool subtract = ((ins >> 30) & 1U) != 0;
+        const unsigned shift = ((ins >> 22) & 1U) ? 12U : 0U;
+        const uint64_t immediate = uint64_t{(ins >> 10) & 0xFFFU} << shift;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t left = rn == 31 ? sp : x[rn];
+        uint64_t value = subtract ? left - immediate : left + immediate;
+        if (!is64) value = static_cast<uint32_t>(value);
+        if (rd == 31) sp = value; else x[rd] = value;
+        return true;
+    }
+
+    // RET (Xn), default X30
+    if ((ins & 0xFFFFFC1FU) == 0xD65F0000U) {
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        pc = rn == 31 ? 0 : x[rn];
+        return true;
+    }
+
+    // BR / BLR (Xn)
+    if ((ins & 0xFFFFFC1FU) == 0xD61F0000U || (ins & 0xFFFFFC1FU) == 0xD63F0000U) {
+        const bool link = (ins & 0x00200000U) != 0;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint64_t target = rn == 31 ? 0 : x[rn];
+        if (link) x[30] = pc + 4;
+        pc = target;
+        return true;
+    }
+
+    result.reason = CpuStopReason::InvalidInstruction;
+    result.exceptionCode = ins;
+    return false;
+}
+
+CpuRunResult Aarch64Cpu::run(GuestMemory& memory, uint64_t instructionBudget) {
+    CpuRunResult result{};
+    while (result.instructions < instructionBudget) {
+        uint32_t instruction = 0;
+        if (!memory.fetch32(pc, instruction)) {
+            result.reason = CpuStopReason::MemoryFault;
+            result.exceptionCode = static_cast<uint32_t>(pc & 0xFFFFFFFFU);
+            return result;
+        }
+        pc += 4;
+        if (!execute(instruction, memory, result)) return result;
+        ++result.instructions;
+    }
+    result.reason = CpuStopReason::BudgetExhausted;
+    return result;
+}
+
+} // namespace nosso
