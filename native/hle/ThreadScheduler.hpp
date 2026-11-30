@@ -1,6 +1,7 @@
 #pragma once
 
 #include "KernelObject.hpp"
+#include "../core/Aarch64Cpu.hpp"
 
 #include <array>
 #include <cstdint>
@@ -19,15 +20,7 @@ enum class GuestThreadState : uint8_t {
     Terminated
 };
 
-struct GuestCpuContext {
-    std::array<uint64_t, 31> x{};
-    uint64_t pc{0};
-    uint64_t sp{0};
-    bool n{false};
-    bool z{false};
-    bool c{false};
-    bool v{false};
-};
+using GuestCpuContext = nosso::CpuContext;
 
 class KernelThread final : public KernelObject {
 public:
