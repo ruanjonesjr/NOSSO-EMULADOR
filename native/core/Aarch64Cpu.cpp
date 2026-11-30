@@ -215,7 +215,8 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         }
         const uint64_t left = (rn == 31 ? 0 : x[rn]) & mask;
         const uint64_t value = (subtract ? left - right : left + right) & mask;
-        if (((ins >> 29) & 1U) != 0) {
+        const bool setFlags = ((ins >> 29) & 1U) != 0;
+        if (setFlags) {
             const unsigned signBit = is64 ? 63U : 31U;
             n = ((value >> signBit) & 1U) != 0;
             z = value == 0;
@@ -226,12 +227,8 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
                 c = value < left;
                 v = ((~(left ^ right) & (left ^ value)) >> signBit & 1U) != 0;
             }
-        } else if (rd != 31) {
-            x[rd] = value;
         }
-        if (((ins >> 29) & 1U) != 0 && rd != 31) {
-            // Flag-setting arithmetic writes XZR/WZR when Rd is 31.
-        }
+        if (rd != 31) x[rd] = value;
         return true;
     }
 
