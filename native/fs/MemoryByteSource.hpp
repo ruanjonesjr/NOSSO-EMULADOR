@@ -3,6 +3,7 @@
 #include "ByteSource.hpp"
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace nosso::fs {
