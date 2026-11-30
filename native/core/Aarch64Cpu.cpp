@@ -275,7 +275,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
     }
 
     // Load/store register pair: STP/LDP 32-bit and 64-bit, offset/pre/post-index.
-    if ((ins & 0x3A000000U) == 0x28000000U) {
+    if ((ins & 0x3E000000U) == 0x28000000U) {
         const unsigned opc = (ins >> 30) & 3U;
         const bool load = ((ins >> 22) & 1U) != 0;
         const unsigned mode = (ins >> 23) & 3U;
@@ -292,9 +292,8 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const uint64_t base = rn == 31 ? sp : x[rn];
         const int64_t offset = static_cast<int64_t>(
                 signExtend((ins >> 15) & 0x7FU, 7)) * static_cast<int64_t>(width);
-        const uint64_t address = mode == 3U
-                ? static_cast<uint64_t>(static_cast<int64_t>(base) + offset)
-                : base;
+        const uint64_t address = mode == 1U
+                ? base : static_cast<uint64_t>(static_cast<int64_t>(base) + offset);
         std::array<uint8_t, 16> pairBytes{};
         if (load) {
             if (!memory.read(address, pairBytes.data(), width * 2U)) {
