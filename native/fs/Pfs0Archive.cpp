@@ -1,0 +1,93 @@
+#include "Pfs0Archive.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <limits>
+
+namespace nosso::fs {
+namespace {
+uint32_t readU32(const uint8_t* p) {
+    return uint32_t{p[0]} | (uint32_t{p[1]} << 8) |
+           (uint32_t{p[2]} << 16) | (uint32_t{p[3]} << 24);
+}
+uint64_t readU64(const uint8_t* p) {
+    return uint64_t{readU32(p)} | (uint64_t{readU32(p + 4)} << 32);
+}
+constexpr uint64_t HeaderSize = 0x10;
+constexpr uint64_t EntrySize = 0x18;
+}
+
+bool Pfs0Archive::open(std::shared_ptr<const ByteSource> source) {
+    close();
+    if (!source || source->size() < HeaderSize) return false;
+
+    uint8_t header[HeaderSize]{};
+    if (!source->read(0, header, sizeof(header)) ||
+        std::memcmp(header, "PFS0", 4) != 0) return false;
+
+    const uint32_t fileCount = readU32(header + 4);
+    const uint32_t stringTableSize = readU32(header + 8);
+    if (fileCount > 100000U) return false;
+
+    const uint64_t entriesBytes = uint64_t{fileCount} * EntrySize;
+    if (entriesBytes > source->size() - HeaderSize) return false;
+    const uint64_t stringTableOffset = HeaderSize + entriesBytes;
+    if (stringTableSize > source->size() - stringTableOffset) return false;
+    const uint64_t dataOffset = stringTableOffset + stringTableSize;
+
+    std::vector<uint8_t> rawEntries(static_cast<size_t>(entriesBytes));
+    std::vector<uint8_t> strings(stringTableSize);
+    if ((!rawEntries.empty() && !source->read(HeaderSize, rawEntries.data(), rawEntries.size())) ||
+        (!strings.empty() && !source->read(stringTableOffset, strings.data(), strings.size()))) return false;
+
+    std::vector<Pfs0Entry> parsed;
+    parsed.reserve(fileCount);
+    for (uint32_t i = 0; i < fileCount; ++i) {
+        const uint8_t* item = rawEntries.data() + (uint64_t{i} * EntrySize);
+        const uint64_t relativeOffset = readU64(item);
+        const uint64_t fileSize = readU64(item + 8);
+        const uint32_t nameOffset = readU32(item + 16);
+        if (nameOffset >= strings.size() || relativeOffset > source->size() - dataOffset ||
+            fileSize > source->size() - dataOffset - relativeOffset) return false;
+
+        const char* nameStart = reinterpret_cast<const char*>(strings.data() + nameOffset);
+        const size_t remaining = strings.size() - nameOffset;
+        const void* terminator = std::memchr(nameStart, '\0', remaining);
+        if (terminator == nullptr) return false;
+        const size_t nameLength = static_cast<const char*>(terminator) - nameStart;
+        if (nameLength == 0) return false;
+
+        Pfs0Entry entry;
+        entry.name.assign(nameStart, nameLength);
+        entry.offset = dataOffset + relativeOffset;
+        entry.size = fileSize;
+        parsed.push_back(std::move(entry));
+    }
+
+    source_ = std::move(source);
+    entries_ = std::move(parsed);
+    return true;
+}
+
+void Pfs0Archive::close() noexcept {
+    entries_.clear();
+    source_.reset();
+}
+
+const Pfs0Entry* Pfs0Archive::find(const std::string& name) const noexcept {
+    const auto it = std::find_if(entries_.begin(), entries_.end(),
+        [&name](const Pfs0Entry& entry) { return entry.name == name; });
+    return it == entries_.end() ? nullptr : &*it;
+}
+
+bool Pfs0Archive::readFile(const Pfs0Entry& entry, std::vector<uint8_t>& output) const {
+    if (!source_ || entry.offset > source_->size() ||
+        entry.size > source_->size() - entry.offset ||
+        entry.size > std::numeric_limits<size_t>::max()) return false;
+    std::vector<uint8_t> data(static_cast<size_t>(entry.size));
+    if (!data.empty() && !source_->read(entry.offset, data.data(), data.size())) return false;
+    output = std::move(data);
+    return true;
+}
+
+} // namespace nosso::fs
