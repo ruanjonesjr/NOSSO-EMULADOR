@@ -232,12 +232,17 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
-    // Unsigned-immediate LDR/STR (byte, halfword, word and doubleword).
+    // Unsigned-immediate LDR/STR, including signed narrow loads.
     if ((ins & 0x3B000000U) == 0x39000000U) {
         const unsigned sizeLog2 = (ins >> 30) & 3U;
         const unsigned width = 1U << sizeLog2;
         const unsigned opc = (ins >> 22) & 3U;
-        if (opc > 1U) { result.reason = CpuStopReason::InvalidInstruction; result.exceptionCode = ins; return false; }
+        if ((opc == 2U && width == 8U) || (opc == 3U && width >= 4U)) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
         const uint8_t rt = static_cast<uint8_t>(ins & 31U);
         const uint64_t base = rn == 31 ? sp : x[rn];
@@ -259,6 +264,11 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
             }
             uint64_t value = 0;
             std::memcpy(&value, bytes.data(), width);
+            if (opc == 2U || opc == 3U) {
+                const unsigned sourceBits = width * 8U;
+                value = signExtend(value, sourceBits);
+                if (opc == 3U) value = static_cast<uint32_t>(value);
+            }
             if (rt != 31) x[rt] = value;
         }
         return true;
