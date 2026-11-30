@@ -2,6 +2,7 @@
 
 #include "Aarch64Cpu.hpp"
 #include "../hle/SvcDispatcher.hpp"
+#include "../hle/ThreadScheduler.hpp"
 
 #include <cstdint>
 
@@ -20,11 +21,13 @@ public:
     bool registerSvc(uint32_t svcId, hle::SvcDispatcher::Handler handler);
     CoreState state() const noexcept { return state_; }
     GuestMemory& memory() noexcept { return memory_; }
+    hle::ThreadScheduler& scheduler() noexcept { return scheduler_; }
 
 private:
     GuestMemory memory_;
     Aarch64Cpu cpu_;
     hle::SvcDispatcher svcDispatcher_;
+    hle::ThreadScheduler scheduler_;
     CoreState state_{CoreState::Stopped};
 };
 
