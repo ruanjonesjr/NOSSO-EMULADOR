@@ -20,6 +20,10 @@ SvcResult SvcDispatcher::dispatch(uint32_t svcId, SvcContext& context) const {
     return it->second(context);
 }
 
+void SvcDispatcher::clear() noexcept {
+    handlers_.clear();
+}
+
 size_t SvcDispatcher::handlerCount() const noexcept {
     return handlers_.size();
 }
