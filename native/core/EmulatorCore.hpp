@@ -19,6 +19,11 @@ public:
     bool start(uint64_t entryPoint, uint64_t stackPointer = 0) noexcept;
     CpuRunResult runSlice(uint64_t instructionBudget);
     bool registerSvc(uint32_t svcId, hle::SvcDispatcher::Handler handler);
+    uint64_t createGuestThread(uint64_t entryPoint, uint64_t stackPointer, int32_t priority);
+    bool yieldGuestThread();
+    bool waitGuestThread(uint64_t threadId);
+    bool wakeGuestThread(uint64_t threadId);
+    bool terminateGuestThread(uint64_t threadId);
     CoreState state() const noexcept { return state_; }
     GuestMemory& memory() noexcept { return memory_; }
     hle::ThreadScheduler& scheduler() noexcept { return scheduler_; }
