@@ -16,6 +16,11 @@ public:
 
     Handle insert(std::shared_ptr<KernelObject> object);
     std::shared_ptr<KernelObject> get(Handle handle) const;
+
+    template <typename T>
+    std::shared_ptr<T> getAs(Handle handle) const {
+        return std::dynamic_pointer_cast<T>(get(handle));
+    }
     bool close(Handle handle);
     void clear() noexcept;
     size_t size() const noexcept;
