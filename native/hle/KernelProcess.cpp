@@ -30,32 +30,40 @@ bool KernelProcess::terminate() noexcept {
 
 bool KernelProcess::mapMemory(uint64_t address, uint64_t size, nosso::MemoryPermission permission) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ != ProcessState::Terminated && memory_.map(address, size, permission);
+    return state_ == ProcessState::Running && memory_.map(address, size, permission);
 }
 
 bool KernelProcess::unmapMemory(uint64_t address, uint64_t size) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ != ProcessState::Terminated && memory_.unmap(address, size);
+    return state_ == ProcessState::Running && memory_.unmap(address, size);
 }
 
 bool KernelProcess::protectMemory(uint64_t address, uint64_t size, nosso::MemoryPermission permission) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ != ProcessState::Terminated && memory_.protect(address, size, permission);
+    return state_ == ProcessState::Running && memory_.protect(address, size, permission);
 }
 
 bool KernelProcess::readMemory(uint64_t address, void* destination, size_t size) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ != ProcessState::Terminated && memory_.read(address, destination, size);
+    return state_ == ProcessState::Running && memory_.read(address, destination, size);
 }
 
 bool KernelProcess::writeMemory(uint64_t address, const void* source, size_t size) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ != ProcessState::Terminated && memory_.write(address, source, size);
+    return state_ == ProcessState::Running && memory_.write(address, source, size);
 }
 
 bool KernelProcess::fetchInstruction(uint64_t address, uint32_t& instruction) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ != ProcessState::Terminated && memory_.fetch32(address, instruction);
+    return state_ == ProcessState::Running && memory_.fetch32(address, instruction);
+}
+
+bool KernelProcess::accessMemory(const std::function<void(nosso::GuestMemory&)>& operation) {
+    if (!operation) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_ != ProcessState::Running) return false;
+    operation(memory_);
+    return true;
 }
 
 uint64_t KernelProcess::mappedBytes() const noexcept {
@@ -65,17 +73,17 @@ uint64_t KernelProcess::mappedBytes() const noexcept {
 
 HandleTable::Handle KernelProcess::insertHandle(std::shared_ptr<KernelObject> object) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ == ProcessState::Terminated ? 0 : handles_.insert(std::move(object));
+    return state_ != ProcessState::Running ? 0 : handles_.insert(std::move(object));
 }
 
 std::shared_ptr<KernelObject> KernelProcess::getHandle(HandleTable::Handle handle) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ == ProcessState::Terminated ? std::shared_ptr<KernelObject>{} : handles_.get(handle);
+    return state_ != ProcessState::Running ? std::shared_ptr<KernelObject>{} : handles_.get(handle);
 }
 
 bool KernelProcess::closeHandle(HandleTable::Handle handle) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return state_ != ProcessState::Terminated && handles_.close(handle);
+    return state_ == ProcessState::Running && handles_.close(handle);
 }
 
 size_t KernelProcess::handleCount() const noexcept {
