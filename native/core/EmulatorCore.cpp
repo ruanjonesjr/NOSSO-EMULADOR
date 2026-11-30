@@ -6,6 +6,10 @@ namespace nosso {
 
 bool EmulatorCore::initialize() {
     if (state_ != CoreState::Stopped) return false;
+    processes_.clear();
+    auto mainProcess = std::make_shared<hle::KernelProcess>(mainProcessId_);
+    if (!mainProcess->start()) return false;
+    processes_.emplace(mainProcessId_, std::move(mainProcess));
     state_ = CoreState::Ready;
     return true;
 }
@@ -15,7 +19,39 @@ void EmulatorCore::shutdown() noexcept {
     memory_.clear();
     svcDispatcher_.clear();
     scheduler_.reset();
+    for (auto& entry : processes_) entry.second->terminate();
+    processes_.clear();
     activeThreadId_ = 0;
+}
+
+
+std::shared_ptr<hle::KernelProcess> EmulatorCore::createProcess(uint64_t processId) {
+    if (state_ == CoreState::Stopped || processId == 0 || processes_.find(processId) != processes_.end()) return {};
+    auto process = std::make_shared<hle::KernelProcess>(processId);
+    if (!process->start()) return {};
+    processes_.emplace(processId, process);
+    return process;
+}
+
+std::shared_ptr<hle::KernelProcess> EmulatorCore::findProcess(uint64_t processId) const {
+    const auto it = processes_.find(processId);
+    return it == processes_.end() || it->second->state() == hle::ProcessState::Terminated
+        ? std::shared_ptr<hle::KernelProcess>{} : it->second;
+}
+
+bool EmulatorCore::terminateProcess(uint64_t processId) {
+    const auto it = processes_.find(processId);
+    if (it == processes_.end() || processId == mainProcessId_) return false;
+    const auto active = scheduler_.find(activeThreadId_);
+    const bool activeBelongsToProcess = active && active->processId() == processId;
+    scheduler_.terminateProcessThreads(processId);
+    if (activeBelongsToProcess) {
+        activeThreadId_ = 0;
+        switchToNextThread();
+    }
+    if (!it->second->terminate()) return false;
+    processes_.erase(it);
+    return true;
 }
 
 bool EmulatorCore::mapGuestMemory(uint64_t address, uint64_t size, MemoryPermission permission) {
@@ -39,12 +75,12 @@ bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     return true;
 }
 
-uint64_t EmulatorCore::createGuestThread(uint64_t entryPoint, uint64_t stackPointer, int32_t priority) {
-    if (state_ != CoreState::Running || entryPoint == 0 || stackPointer == 0) return 0;
+uint64_t EmulatorCore::createGuestThread(uint64_t entryPoint, uint64_t stackPointer, int32_t priority, uint64_t processId) {
+    if (state_ != CoreState::Running || entryPoint == 0 || stackPointer == 0 || !findProcess(processId)) return 0;
     hle::GuestCpuContext context{};
     context.pc = entryPoint;
     context.sp = stackPointer;
-    const auto thread = scheduler_.create(priority, context);
+    const auto thread = scheduler_.create(priority, context, processId);
     return thread ? thread->id() : 0;
 }
 
