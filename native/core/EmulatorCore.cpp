@@ -7,7 +7,6 @@ namespace nosso {
 bool EmulatorCore::initialize() {
     if (state_ != CoreState::Stopped) return false;
     processes_.clear();
-    memory_.clear();
     auto mainProcess = std::make_shared<hle::KernelProcess>(mainProcessId_);
     if (!mainProcess->start()) return false;
     processes_.emplace(mainProcessId_, std::move(mainProcess));
