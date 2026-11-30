@@ -5,14 +5,14 @@
 
 namespace nosso::hle {
 
-KernelThread::KernelThread(uint64_t id, int32_t priority, const GuestCpuContext& context) noexcept
-    : KernelObject(KernelObjectType::Thread), id_(id), priority_(priority), context_(context) {}
+KernelThread::KernelThread(uint64_t id, uint64_t processId, int32_t priority, const GuestCpuContext& context) noexcept
+    : KernelObject(KernelObjectType::Thread), id_(id), processId_(processId), priority_(priority), context_(context) {}
 
-std::shared_ptr<KernelThread> ThreadScheduler::create(int32_t priority, const GuestCpuContext& context) {
+std::shared_ptr<KernelThread> ThreadScheduler::create(int32_t priority, const GuestCpuContext& context, uint64_t processId) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (nextId_ == 0) return {};
+    if (nextId_ == 0 || processId == 0) return {};
     const uint64_t id = nextId_++;
-    auto thread = std::make_shared<KernelThread>(id, priority, context);
+    auto thread = std::make_shared<KernelThread>(id, processId, priority, context);
     thread->setState(GuestThreadState::Ready);
     threads_.emplace(id, thread);
     readyQueue_.push_back(id);
@@ -94,6 +94,25 @@ bool ThreadScheduler::terminate(uint64_t id) {
     readyQueue_.erase(std::remove(readyQueue_.begin(), readyQueue_.end(), id), readyQueue_.end());
     if (runningId_ == id) runningId_ = 0;
     return true;
+}
+
+size_t ThreadScheduler::terminateProcessThreads(uint64_t processId) {
+    if (processId == 0) return 0;
+    std::lock_guard<std::mutex> lock(mutex_);
+    size_t terminated = 0;
+    for (auto& entry : threads_) {
+        auto& thread = entry.second;
+        if (thread->processId() != processId || thread->state() == GuestThreadState::Terminated) continue;
+        thread->setState(GuestThreadState::Terminated);
+        if (runningId_ == thread->id()) runningId_ = 0;
+        ++terminated;
+    }
+    readyQueue_.erase(std::remove_if(readyQueue_.begin(), readyQueue_.end(), [this, processId](uint64_t id) {
+        const auto it = threads_.find(id);
+        return it == threads_.end() || it->second->processId() == processId ||
+               it->second->state() != GuestThreadState::Ready;
+    }), readyQueue_.end());
+    return terminated;
 }
 
 void ThreadScheduler::reset() noexcept {
