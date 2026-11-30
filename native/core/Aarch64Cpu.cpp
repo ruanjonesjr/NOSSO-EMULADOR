@@ -76,7 +76,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
     if ((ins & 0x7C000000U) == 0x14000000U) {
         const bool link = (ins & 0x80000000U) != 0;
         const int64_t offset = static_cast<int64_t>(signExtend(ins & 0x03FFFFFFU, 26) << 2);
-        if (link) x[30] = pc + 4;
+        if (link) x[30] = pc;
         pc = static_cast<uint64_t>(static_cast<int64_t>(instructionPc) + offset);
         return true;
     }
@@ -99,7 +99,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const bool isZero = is64 ? value == 0 : static_cast<uint32_t>(value) == 0;
         if (isZero != nonzero) {
             const int64_t offset = static_cast<int64_t>(signExtend((ins >> 5) & 0x7FFFFU, 19) << 2);
-            pc = static_cast<uint64_t>(static_cast<int64_t>(pc) + offset);
+            pc = static_cast<uint64_t>(static_cast<int64_t>(instructionPc) + offset);
         }
         return true;
     }
