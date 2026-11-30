@@ -16,7 +16,6 @@ bool EmulatorCore::initialize() {
 
 void EmulatorCore::shutdown() noexcept {
     state_ = CoreState::Stopped;
-    memory_.clear();
     svcDispatcher_.clear();
     scheduler_.reset();
     for (auto& entry : processes_) entry.second->terminate();
