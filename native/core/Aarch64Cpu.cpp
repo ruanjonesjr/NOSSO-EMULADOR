@@ -40,6 +40,7 @@ bool Aarch64Cpu::conditionPassed(uint8_t condition) const noexcept {
 }
 
 bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result) {
+    const uint64_t instructionPc = pc - 4;
     // NOP
     if (ins == 0xD503201FU) return true;
 
@@ -62,7 +63,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const bool link = (ins & 0x80000000U) != 0;
         const int64_t offset = static_cast<int64_t>(signExtend(ins & 0x03FFFFFFU, 26) << 2);
         if (link) x[30] = pc + 4;
-        pc = static_cast<uint64_t>(static_cast<int64_t>(pc) + offset);
+        pc = static_cast<uint64_t>(static_cast<int64_t>(instructionPc) + offset);
         return true;
     }
 
@@ -96,9 +97,9 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const uint64_t immediateBits = (uint64_t{(ins >> 5) & 0x7FFFFU} << 2) |
                                        ((ins >> 29) & 3U);
         const int64_t immediate = static_cast<int64_t>(signExtend(immediateBits, 21));
-        const uint64_t base = pageRelative ? (pc & ~uint64_t{0xFFF}) : pc;
+        const uint64_t base = pageRelative ? (instructionPc & ~uint64_t{0xFFF}) : instructionPc;
         const uint64_t value = pageRelative
-            ? static_cast<uint64_t>(static_cast<int64_t>(base) + (immediate << 12))
+            ? static_cast<uint64_t>(static_cast<int64_t>(base) + (immediate * 4096))
             : static_cast<uint64_t>(static_cast<int64_t>(base) + immediate);
         const uint8_t rd = static_cast<uint8_t>(ins & 31U);
         if (rd != 31) x[rd] = value;
