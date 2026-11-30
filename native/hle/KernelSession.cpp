@@ -24,7 +24,8 @@ bool KernelSession::send(IpcMessage message) {
 
     std::lock_guard<std::mutex> lock(channel_->mutex);
     const uint8_t peer = static_cast<uint8_t>(1U - side_);
-    if (channel_->closed[side_] || channel_->closed[peer]) return false;
+    if (channel_->closed[side_] || channel_->closed[peer] ||
+        channel_->inboxes[peer].size() >= MaxQueuedMessages) return false;
     channel_->inboxes[peer].push_back(std::move(message));
     return true;
 }
