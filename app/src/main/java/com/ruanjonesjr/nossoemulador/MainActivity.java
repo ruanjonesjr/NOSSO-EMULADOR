@@ -13,6 +13,8 @@ import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static final int REQUEST_OPEN_NSO = 1001;
@@ -23,7 +25,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private TextView status;
-    private boolean nativeReady;
+    private volatile boolean nativeReady;
+    private final ExecutorService nativeExecutor = Executors.newSingleThreadExecutor(r ->
+            new Thread(r, "NativeEmulator"));
 
     private static native String nativeStart(Surface surface);
     private static native String nativeRender();
@@ -75,7 +79,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
         Uri uri = data.getData();
         status.setText("Lendo executável selecionado...");
-        new Thread(() -> {
+        nativeExecutor.execute(() -> {
             String message;
             try (InputStream input = getContentResolver().openInputStream(uri);
                  ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -93,12 +97,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             }
             final String result = message;
             runOnUiThread(() -> status.setText(result));
-        }, "NsoLoader").start();
+        });
     }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        new Thread(() -> {
+        nativeExecutor.execute(() -> {
             String result;
             try {
                 result = nativeStart(holder.getSurface());
@@ -110,29 +114,30 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             }
             final String message = result;
             runOnUiThread(() -> status.setText(message));
-        }, "VulkanInit").start();
+        });
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         if (nativeReady) {
-            new Thread(() -> {
+            nativeExecutor.execute(() -> {
                 String result = nativeRender();
                 runOnUiThread(() -> status.setText(result));
-            }, "VulkanFrame").start();
+            });
         }
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         nativeReady = false;
-        new Thread(MainActivity::nativeStop, "VulkanStop").start();
+        nativeExecutor.execute(MainActivity::nativeStop);
     }
 
     @Override
     protected void onDestroy() {
         nativeReady = false;
-        nativeStop();
+        nativeExecutor.execute(MainActivity::nativeStop);
+        nativeExecutor.shutdown();
         super.onDestroy();
     }
 }
