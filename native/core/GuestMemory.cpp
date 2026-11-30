@@ -39,6 +39,21 @@ bool GuestMemory::unmap(uint64_t address, uint64_t size) {
     return true;
 }
 
+bool GuestMemory::protect(uint64_t address, uint64_t size, MemoryPermission permission) {
+    if (size == 0 || (address % PageSize) != 0 || (size % PageSize) != 0 ||
+        address > std::numeric_limits<uint64_t>::max() - size) return false;
+    const uint64_t first = address / PageSize;
+    const uint64_t count = size / PageSize;
+    for (uint64_t i = 0; i < count; ++i)
+        if (pages_.find(first + i) == pages_.end()) return false;
+    for (uint64_t i = 0; i < count; ++i) pages_.at(first + i)->permission = permission;
+    return true;
+}
+
+void GuestMemory::clear() noexcept {
+    pages_.clear();
+}
+
 bool GuestMemory::checkRange(uint64_t address, size_t size, MemoryPermission required) const {
     if (size == 0 || address > std::numeric_limits<uint64_t>::max() - size) return false;
     uint64_t cursor = address;
