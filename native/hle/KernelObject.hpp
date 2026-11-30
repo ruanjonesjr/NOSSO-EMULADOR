@@ -7,6 +7,7 @@ namespace nosso::hle {
 enum class KernelObjectType : uint8_t {
     Unknown,
     Event,
+    Mutex,
     Thread,
     SharedMemory,
     TransferMemory,
