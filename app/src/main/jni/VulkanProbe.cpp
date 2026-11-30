@@ -56,9 +56,9 @@ void destroyBackend() {
     if (device != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(device);
         for (VkFramebuffer item : framebuffers)
-            vkDestroyFramebuffer(device, item, nullptr);
+            if (item != VK_NULL_HANDLE) vkDestroyFramebuffer(device, item, nullptr);
         for (VkImageView item : imageViews)
-            vkDestroyImageView(device, item, nullptr);
+            if (item != VK_NULL_HANDLE) vkDestroyImageView(device, item, nullptr);
         if (renderPass) vkDestroyRenderPass(device, renderPass, nullptr);
         if (commandPool) vkDestroyCommandPool(device, commandPool, nullptr);
         if (imageAvailable) vkDestroySemaphore(device, imageAvailable, nullptr);
@@ -252,7 +252,8 @@ std::string drawFrame() {
     if (imageIndex >= commandBuffers.size())
         return "ERRO: indice de imagem fora do command buffer.";
 
-    vkResetFences(device, 1, &frameFence);
+    result = vkResetFences(device, 1, &frameFence);
+    if (result != VK_SUCCESS) return errorText("vkResetFences", result);
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.waitSemaphoreCount = 1;
