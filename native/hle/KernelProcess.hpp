@@ -6,19 +6,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 
 namespace nosso::hle {
 
-enum class ProcessState : uint8_t {
-    Created,
-    Running,
-    Terminated
-};
+enum class ProcessState : uint8_t { Created, Running, Terminated };
 
-// Owns one guest address space and one handle namespace. Memory operations
-// are serialized with termination; callers must not retain raw memory refs.
+// Owns one guest address space and one handle namespace. Access to its memory
+// is serialized against mapping changes and process termination.
 class KernelProcess final : public KernelObject {
 public:
     explicit KernelProcess(uint64_t processId) noexcept;
@@ -35,6 +32,7 @@ public:
     bool readMemory(uint64_t address, void* destination, size_t size) const;
     bool writeMemory(uint64_t address, const void* source, size_t size);
     bool fetchInstruction(uint64_t address, uint32_t& instruction) const;
+    bool accessMemory(const std::function<void(nosso::GuestMemory&)>& operation);
     uint64_t mappedBytes() const noexcept;
 
     HandleTable::Handle insertHandle(std::shared_ptr<KernelObject> object);
