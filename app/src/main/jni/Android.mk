@@ -9,6 +9,7 @@ LOCAL_SRC_FILES := \
     ../../../../native/core/EmulatorCore.cpp \
     ../../../../native/hle/HandleTable.cpp \
     ../../../../native/hle/KernelSync.cpp \
+    ../../../../native/hle/ThreadScheduler.cpp \
     ../../../../native/hle/SvcDispatcher.cpp \
     ../../../../native/fs/MemoryByteSource.cpp \
     ../../../../native/fs/Pfs0Archive.cpp \
