@@ -1,6 +1,7 @@
 #include "ThreadScheduler.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace nosso::hle {
 
