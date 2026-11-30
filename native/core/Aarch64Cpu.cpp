@@ -274,6 +274,58 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Load/store register pair: STP/LDP 32-bit and 64-bit, offset/pre/post-index.
+    if ((ins & 0x3A000000U) == 0x28000000U) {
+        const unsigned opc = (ins >> 30) & 3U;
+        const bool load = ((ins >> 22) & 1U) != 0;
+        const unsigned mode = (ins >> 23) & 3U;
+        if ((opc != 0U && opc != 2U) || mode == 0U) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+
+        const unsigned width = opc == 2U ? 8U : 4U;
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint8_t rt2 = static_cast<uint8_t>((ins >> 10) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint64_t base = rn == 31 ? sp : x[rn];
+        const int64_t offset = static_cast<int64_t>(
+                signExtend((ins >> 15) & 0x7FU, 7)) * static_cast<int64_t>(width);
+        const uint64_t address = mode == 3U
+                ? static_cast<uint64_t>(static_cast<int64_t>(base) + offset)
+                : base;
+        std::array<uint8_t, 16> pairBytes{};
+        if (load) {
+            if (!memory.read(address, pairBytes.data(), width * 2U)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+            uint64_t first = 0, second = 0;
+            std::memcpy(&first, pairBytes.data(), width);
+            std::memcpy(&second, pairBytes.data() + width, width);
+            if (rt != 31) x[rt] = first;
+            if (rt2 != 31) x[rt2] = second;
+        } else {
+            const uint64_t first = rt == 31 ? 0 : x[rt];
+            const uint64_t second = rt2 == 31 ? 0 : x[rt2];
+            std::memcpy(pairBytes.data(), &first, width);
+            std::memcpy(pairBytes.data() + width, &second, width);
+            if (!memory.write(address, pairBytes.data(), width * 2U)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+        }
+        if (mode == 1U || mode == 3U) {
+            const uint64_t updated = static_cast<uint64_t>(static_cast<int64_t>(base) + offset);
+            if (rn == 31) sp = updated;
+            else x[rn] = updated;
+        }
+        return true;
+    }
+
     // RET (Xn), default X30
     if ((ins & 0xFFFFFC1FU) == 0xD65F0000U) {
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
