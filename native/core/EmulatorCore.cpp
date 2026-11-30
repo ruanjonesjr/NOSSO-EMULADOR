@@ -15,6 +15,7 @@ void EmulatorCore::shutdown() noexcept {
     memory_.clear();
     svcDispatcher_.clear();
     scheduler_.reset();
+    activeThreadId_ = 0;
 }
 
 bool EmulatorCore::mapGuestMemory(uint64_t address, uint64_t size, MemoryPermission permission) {
@@ -28,6 +29,12 @@ bool EmulatorCore::loadCode(uint64_t address, const void* bytes, size_t size) {
 bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     if (state_ != CoreState::Ready) return false;
     cpu_.reset(entryPoint, stackPointer);
+    const auto thread = scheduler_.create(0, cpu_.saveContext());
+    if (!thread) return false;
+    const auto selected = scheduler_.scheduleNext();
+    if (!selected) { scheduler_.reset(); return false; }
+    activeThreadId_ = selected->id();
+    cpu_.loadContext(selected->context());
     state_ = CoreState::Running;
     return true;
 }
@@ -42,7 +49,18 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
         result.reason = CpuStopReason::MemoryFault;
         return result;
     }
+    auto active = scheduler_.find(activeThreadId_);
+    if (!active || active->state() != hle::GuestThreadState::Running) {
+        if (!switchToNextThread()) {
+            CpuRunResult idle{};
+            idle.reason = CpuStopReason::BudgetExhausted;
+            return idle;
+        }
+        active = scheduler_.find(activeThreadId_);
+    }
+    cpu_.loadContext(active->context());
     CpuRunResult result = cpu_.run(memory_, instructionBudget);
+    active->context() = cpu_.saveContext();
     if (result.reason == CpuStopReason::InvalidInstruction || result.reason == CpuStopReason::MemoryFault) {
         state_ = CoreState::Faulted;
     } else if (result.reason == CpuStopReason::SupervisorCall) {
@@ -50,14 +68,36 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
         context.x = cpu_.x;
         context.pc = cpu_.pc;
         context.sp = cpu_.sp;
+        context.n = cpu_.n;
+        context.z = cpu_.z;
+        context.c = cpu_.c;
+        context.v = cpu_.v;
         const auto svcResult = svcDispatcher_.dispatch(result.exceptionCode, context);
         cpu_.x = context.x;
         cpu_.pc = context.pc;
         cpu_.sp = context.sp;
+        cpu_.n = context.n;
+        cpu_.z = context.z;
+        cpu_.c = context.c;
+        cpu_.v = context.v;
+        active->context() = cpu_.saveContext();
         state_ = svcResult == hle::SvcResult::Handled ? CoreState::Running : CoreState::Faulted;
         if (svcResult != hle::SvcResult::Handled) result.reason = CpuStopReason::InvalidInstruction;
+    } else if (result.reason == CpuStopReason::BudgetExhausted) {
+        if (scheduler_.yield(activeThreadId_)) {
+            activeThreadId_ = 0;
+            switchToNextThread();
+        }
     }
     return result;
+}
+
+bool EmulatorCore::switchToNextThread() noexcept {
+    const auto selected = scheduler_.scheduleNext();
+    if (!selected) return false;
+    activeThreadId_ = selected->id();
+    cpu_.loadContext(selected->context());
+    return true;
 }
 
 } // namespace nosso
