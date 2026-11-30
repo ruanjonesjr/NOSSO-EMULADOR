@@ -1,10 +1,9 @@
 #pragma once
 
 #include "NsoImage.hpp"
-#include "../core/EmulatorCore.hpp"
+#include "../hle/KernelProcess.hpp"
 
 #include <cstdint>
-#include <memory>
 
 namespace nosso::fs {
 
@@ -18,10 +17,8 @@ struct NsoLoadResult {
 
 class NsoLoader final {
 public:
-    // Maps an already parsed NSO into the guest address space.
-    // Segment offsets and boundaries must be page aligned to avoid
-    // assigning conflicting permissions to a shared guest page.
-    static NsoLoadResult load(EmulatorCore& core,
+    // Loads into the target process address space, never into a core-global map.
+    static NsoLoadResult load(hle::KernelProcess& process,
                               const NsoImage& image,
                               uint64_t imageBase,
                               uint64_t stackBase,
