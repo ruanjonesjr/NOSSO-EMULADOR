@@ -61,8 +61,9 @@ bool GuestMemory::checkRange(uint64_t address, size_t size, MemoryPermission req
     while (cursor < end) {
         const auto it = pages_.find(cursor / PageSize);
         if (it == pages_.end() || !hasPermission(it->second->permission, required)) return false;
-        const uint64_t nextPage = ((cursor / PageSize) + 1) * PageSize;
-        cursor = std::min(end, nextPage);
+        const uint64_t pageRemaining = PageSize - (cursor % PageSize);
+        const uint64_t rangeRemaining = end - cursor;
+        cursor += std::min(pageRemaining, rangeRemaining);
     }
     return true;
 }
