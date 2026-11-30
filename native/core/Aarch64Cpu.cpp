@@ -102,7 +102,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory&, CpuRunResult& result) {
     }
 
     // ADD/SUB immediate (without flag update)
-    if ((ins & 0x1F000000U) == 0x11000000U) {
+    if ((ins & 0x3F000000U) == 0x11000000U) {
         const bool is64 = (ins >> 31) != 0;
         const bool subtract = ((ins >> 30) & 1U) != 0;
         const unsigned shift = ((ins >> 22) & 1U) ? 12U : 0U;
