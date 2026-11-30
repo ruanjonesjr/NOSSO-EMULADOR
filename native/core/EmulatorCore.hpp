@@ -1,0 +1,28 @@
+#pragma once
+
+#include "Aarch64Cpu.hpp"
+
+#include <cstdint>
+
+namespace nosso {
+
+enum class CoreState : uint8_t { Stopped, Ready, Running, Faulted };
+
+class EmulatorCore final {
+public:
+    bool initialize();
+    void shutdown() noexcept;
+    bool mapGuestMemory(uint64_t address, uint64_t size, MemoryPermission permission);
+    bool loadCode(uint64_t address, const void* bytes, size_t size);
+    bool start(uint64_t entryPoint, uint64_t stackPointer = 0) noexcept;
+    CpuRunResult runSlice(uint64_t instructionBudget);
+    CoreState state() const noexcept { return state_; }
+    GuestMemory& memory() noexcept { return memory_; }
+
+private:
+    GuestMemory memory_;
+    Aarch64Cpu cpu_;
+    CoreState state_{CoreState::Stopped};
+};
+
+} // namespace nosso
