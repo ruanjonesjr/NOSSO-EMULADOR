@@ -5,345 +5,544 @@
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <array>
 #include <sstream>
 #include <string>
 #include <vector>
 
 namespace {
-VkInstance gInstance = VK_NULL_HANDLE;
-VkSurfaceKHR gSurface = VK_NULL_HANDLE;
-VkPhysicalDevice gPhysicalDevice = VK_NULL_HANDLE;
-VkDevice gDevice = VK_NULL_HANDLE;
-VkQueue gPresentQueue = VK_NULL_HANDLE;
-VkSwapchainKHR gSwapchain = VK_NULL_HANDLE;
-ANativeWindow* gWindow = nullptr;
-uint32_t gQueueFamily = UINT32_MAX;
-uint32_t gSwapchainImageCount = 0;
-std::string gGpuName;
+VkInstance instance = VK_NULL_HANDLE;
+VkSurfaceKHR surface = VK_NULL_HANDLE;
+VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+VkDevice device = VK_NULL_HANDLE;
+VkQueue graphicsQueue = VK_NULL_HANDLE;
+VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+VkRenderPass renderPass = VK_NULL_HANDLE;
+VkCommandPool commandPool = VK_NULL_HANDLE;
+VkSemaphore imageAvailable = VK_NULL_HANDLE;
+VkSemaphore renderFinished = VK_NULL_HANDLE;
+VkFence frameFence = VK_NULL_HANDLE;
+ANativeWindow* nativeWindow = nullptr;
+uint32_t queueFamily = UINT32_MAX;
+uint32_t imageCount = 0;
+VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
+VkExtent2D swapchainExtent{};
+std::vector<VkImage> swapchainImages;
+std::vector<VkImageView> imageViews;
+std::vector<VkFramebuffer> framebuffers;
+std::vector<VkCommandBuffer> commandBuffers;
+std::string gpuName;
 
-void destroyVulkan() {
-    if (gDevice != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(gDevice);
-        if (gSwapchain != VK_NULL_HANDLE) vkDestroySwapchainKHR(gDevice, gSwapchain, nullptr);
-        vkDestroyDevice(gDevice, nullptr);
-    }
-    if (gInstance != VK_NULL_HANDLE && gSurface != VK_NULL_HANDLE)
-        vkDestroySurfaceKHR(gInstance, gSurface, nullptr);
-    if (gInstance != VK_NULL_HANDLE) vkDestroyInstance(gInstance, nullptr);
-    if (gWindow != nullptr) ANativeWindow_release(gWindow);
-
-    gSwapchain = VK_NULL_HANDLE;
-    gDevice = VK_NULL_HANDLE;
-    gPresentQueue = VK_NULL_HANDLE;
-    gPhysicalDevice = VK_NULL_HANDLE;
-    gSurface = VK_NULL_HANDLE;
-    gInstance = VK_NULL_HANDLE;
-    gWindow = nullptr;
-    gQueueFamily = UINT32_MAX;
-    gSwapchainImageCount = 0;
-    gGpuName.clear();
+std::string errorText(const char* operation, VkResult result) {
+    std::ostringstream out;
+    out << operation << " falhou (VkResult " << static_cast<int>(result) << ")";
+    return out.str();
 }
 
-bool hasInstanceExtension(const std::vector<VkExtensionProperties>& list, const char* name) {
+bool hasExtension(const std::vector<VkExtensionProperties>& list, const char* name) {
     for (const auto& item : list)
         if (std::string(item.extensionName) == name) return true;
     return false;
 }
 
-std::string vkError(const char* operation, VkResult result) {
-    std::ostringstream out;
-    out << operation << " falhou. VkResult=" << static_cast<int>(result);
-    return out.str();
+void destroyBackend() {
+    if (device != VK_NULL_HANDLE) {
+        vkDeviceWaitIdle(device);
+        for (VkFramebuffer item : framebuffers)
+            vkDestroyFramebuffer(device, item, nullptr);
+        for (VkImageView item : imageViews)
+            vkDestroyImageView(device, item, nullptr);
+        if (renderPass) vkDestroyRenderPass(device, renderPass, nullptr);
+        if (commandPool) vkDestroyCommandPool(device, commandPool, nullptr);
+        if (imageAvailable) vkDestroySemaphore(device, imageAvailable, nullptr);
+        if (renderFinished) vkDestroySemaphore(device, renderFinished, nullptr);
+        if (frameFence) vkDestroyFence(device, frameFence, nullptr);
+        if (swapchain) vkDestroySwapchainKHR(device, swapchain, nullptr);
+        vkDestroyDevice(device, nullptr);
+    }
+    if (instance && surface) vkDestroySurfaceKHR(instance, surface, nullptr);
+    if (instance) vkDestroyInstance(instance, nullptr);
+    if (nativeWindow) ANativeWindow_release(nativeWindow);
+
+    instance = VK_NULL_HANDLE;
+    surface = VK_NULL_HANDLE;
+    physicalDevice = VK_NULL_HANDLE;
+    device = VK_NULL_HANDLE;
+    graphicsQueue = VK_NULL_HANDLE;
+    swapchain = VK_NULL_HANDLE;
+    renderPass = VK_NULL_HANDLE;
+    commandPool = VK_NULL_HANDLE;
+    imageAvailable = VK_NULL_HANDLE;
+    renderFinished = VK_NULL_HANDLE;
+    frameFence = VK_NULL_HANDLE;
+    nativeWindow = nullptr;
+    queueFamily = UINT32_MAX;
+    imageCount = 0;
+    swapchainFormat = VK_FORMAT_UNDEFINED;
+    swapchainExtent = {};
+    swapchainImages.clear();
+    imageViews.clear();
+    framebuffers.clear();
+    commandBuffers.clear();
+    gpuName.clear();
+}
+
+bool createFrameResources(std::string& error) {
+    VkAttachmentDescription color{};
+    color.format = swapchainFormat;
+    color.samples = VK_SAMPLE_COUNT_1_BIT;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    color.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+
+    VkAttachmentReference colorReference{};
+    colorReference.attachment = 0;
+    colorReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &colorReference;
+
+    VkSubpassDependency dependency{};
+    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependency.dstSubpass = 0;
+    dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+    VkRenderPassCreateInfo passInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    passInfo.attachmentCount = 1;
+    passInfo.pAttachments = &color;
+    passInfo.subpassCount = 1;
+    passInfo.pSubpasses = &subpass;
+    passInfo.dependencyCount = 1;
+    passInfo.pDependencies = &dependency;
+    VkResult result = vkCreateRenderPass(device, &passInfo, nullptr, &renderPass);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateRenderPass", result);
+        return false;
+    }
+
+    imageViews.resize(swapchainImages.size(), VK_NULL_HANDLE);
+    framebuffers.resize(swapchainImages.size(), VK_NULL_HANDLE);
+    for (size_t i = 0; i < swapchainImages.size(); ++i) {
+        VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        viewInfo.image = swapchainImages[i];
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        viewInfo.format = swapchainFormat;
+        viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        viewInfo.subresourceRange.baseMipLevel = 0;
+        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.baseArrayLayer = 0;
+        viewInfo.subresourceRange.layerCount = 1;
+        result = vkCreateImageView(device, &viewInfo, nullptr, &imageViews[i]);
+        if (result != VK_SUCCESS) {
+            error = errorText("vkCreateImageView", result);
+            return false;
+        }
+
+        VkFramebufferCreateInfo fbInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        fbInfo.renderPass = renderPass;
+        fbInfo.attachmentCount = 1;
+        fbInfo.pAttachments = &imageViews[i];
+        fbInfo.width = swapchainExtent.width;
+        fbInfo.height = swapchainExtent.height;
+        fbInfo.layers = 1;
+        result = vkCreateFramebuffer(device, &fbInfo, nullptr, &framebuffers[i]);
+        if (result != VK_SUCCESS) {
+            error = errorText("vkCreateFramebuffer", result);
+            return false;
+        }
+    }
+
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    poolInfo.queueFamilyIndex = queueFamily;
+    result = vkCreateCommandPool(device, &poolInfo, nullptr, &commandPool);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateCommandPool", result);
+        return false;
+    }
+
+    commandBuffers.resize(framebuffers.size(), VK_NULL_HANDLE);
+    VkCommandBufferAllocateInfo allocInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    allocInfo.commandPool = commandPool;
+    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.commandBufferCount = static_cast<uint32_t>(commandBuffers.size());
+    result = vkAllocateCommandBuffers(device, &allocInfo, commandBuffers.data());
+    if (result != VK_SUCCESS) {
+        error = errorText("vkAllocateCommandBuffers", result);
+        return false;
+    }
+
+    for (size_t i = 0; i < commandBuffers.size(); ++i) {
+        VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
+        result = vkBeginCommandBuffer(commandBuffers[i], &beginInfo);
+        if (result != VK_SUCCESS) {
+            error = errorText("vkBeginCommandBuffer", result);
+            return false;
+        }
+
+        VkClearValue clear{};
+        clear.color = {{0.035f, 0.075f, 0.14f, 1.0f}};
+        VkRenderPassBeginInfo renderInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        renderInfo.renderPass = renderPass;
+        renderInfo.framebuffer = framebuffers[i];
+        renderInfo.renderArea.extent = swapchainExtent;
+        renderInfo.clearValueCount = 1;
+        renderInfo.pClearValues = &clear;
+        vkCmdBeginRenderPass(commandBuffers[i], &renderInfo, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdEndRenderPass(commandBuffers[i]);
+
+        result = vkEndCommandBuffer(commandBuffers[i]);
+        if (result != VK_SUCCESS) {
+            error = errorText("vkEndCommandBuffer", result);
+            return false;
+        }
+    }
+
+    VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    result = vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailable);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateSemaphore(imageAvailable)", result);
+        return false;
+    }
+    result = vkCreateSemaphore(device, &semaphoreInfo, nullptr, &renderFinished);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateSemaphore(renderFinished)", result);
+        return false;
+    }
+
+    VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    result = vkCreateFence(device, &fenceInfo, nullptr, &frameFence);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateFence", result);
+        return false;
+    }
+    return true;
+}
+
+std::string drawFrame() {
+    if (!device || !swapchain || commandBuffers.empty())
+        return "ERRO: backend Vulkan nao esta pronto.";
+
+    VkResult result = vkWaitForFences(device, 1, &frameFence, VK_TRUE, UINT64_MAX);
+    if (result != VK_SUCCESS) return errorText("vkWaitForFences", result);
+
+    uint32_t imageIndex = 0;
+    result = vkAcquireNextImageKHR(
+            device, swapchain, UINT64_MAX, imageAvailable, VK_NULL_HANDLE, &imageIndex);
+    if (result == VK_ERROR_OUT_OF_DATE_KHR)
+        return "SWAPCHAIN_OUT_OF_DATE: precisa recriar a Surface.";
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+        return errorText("vkAcquireNextImageKHR", result);
+    if (imageIndex >= commandBuffers.size())
+        return "ERRO: indice de imagem fora do command buffer.";
+
+    vkResetFences(device, 1, &frameFence);
+    VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &imageAvailable;
+    submit.pWaitDstStageMask = &waitStage;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &commandBuffers[imageIndex];
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &renderFinished;
+
+    result = vkQueueSubmit(graphicsQueue, 1, &submit, frameFence);
+    if (result != VK_SUCCESS) return errorText("vkQueueSubmit", result);
+
+    VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    present.waitSemaphoreCount = 1;
+    present.pWaitSemaphores = &renderFinished;
+    present.swapchainCount = 1;
+    present.pSwapchains = &swapchain;
+    present.pImageIndices = &imageIndex;
+    result = vkQueuePresentKHR(graphicsQueue, &present);
+    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
+        return "FRAME_PRESENTADO_COM_AVISO: swapchain precisa ser recriado.";
+    if (result != VK_SUCCESS) return errorText("vkQueuePresentKHR", result);
+    return "FRAME_OK: imagem limpa, submetida e apresentada pelo Vulkan.";
 }
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         JNIEnv* env, jclass, jobject javaSurface) {
-    destroyVulkan();
-
-    gWindow = ANativeWindow_fromSurface(env, javaSurface);
-    if (!gWindow) {
-        const std::string error = "ERRO: ANativeWindow_fromSurface retornou nulo.";
-        return env->NewStringUTF(error.c_str());
+    destroyBackend();
+    nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
+    if (!nativeWindow) {
+        const std::string message = "ERRO: ANativeWindow_fromSurface retornou nulo.";
+        return env->NewStringUTF(message.c_str());
     }
 
     uint32_t extensionCount = 0;
     VkResult result = vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr);
     if (result != VK_SUCCESS || extensionCount == 0) {
-        const std::string error = vkError("Enumeracao de extensoes Vulkan", result);
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = errorText("Enumeracao de extensoes Vulkan", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
-
     std::vector<VkExtensionProperties> instanceExtensions(extensionCount);
     result = vkEnumerateInstanceExtensionProperties(
             nullptr, &extensionCount, instanceExtensions.data());
     if (result != VK_SUCCESS ||
-        !hasInstanceExtension(instanceExtensions, VK_KHR_SURFACE_EXTENSION_NAME) ||
-        !hasInstanceExtension(instanceExtensions, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) {
-        const std::string error = "ERRO: VK_KHR_surface ou VK_KHR_android_surface indisponivel.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        !hasExtension(instanceExtensions, VK_KHR_SURFACE_EXTENSION_NAME) ||
+        !hasExtension(instanceExtensions, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) {
+        const std::string message = "ERRO: extensoes Vulkan de Surface Android indisponiveis.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
-    const char* enabledInstanceExtensions[] = {
-        VK_KHR_SURFACE_EXTENSION_NAME,
-        VK_KHR_ANDROID_SURFACE_EXTENSION_NAME
+    const char* enabledExtensions[] = {
+        VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME
     };
-
     VkApplicationInfo appInfo{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     appInfo.pApplicationName = "NOSSO-EMULADOR";
     appInfo.applicationVersion = VK_MAKE_VERSION(0, 1, 0);
     appInfo.pEngineName = "NOSSO Vulkan Backend";
     appInfo.engineVersion = VK_MAKE_VERSION(0, 1, 0);
     appInfo.apiVersion = VK_API_VERSION_1_0;
-
     VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instanceInfo.pApplicationInfo = &appInfo;
     instanceInfo.enabledExtensionCount = 2;
-    instanceInfo.ppEnabledExtensionNames = enabledInstanceExtensions;
-
-    result = vkCreateInstance(&instanceInfo, nullptr, &gInstance);
+    instanceInfo.ppEnabledExtensionNames = enabledExtensions;
+    result = vkCreateInstance(&instanceInfo, nullptr, &instance);
     if (result != VK_SUCCESS) {
-        const std::string error = vkError("vkCreateInstance", result);
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = errorText("vkCreateInstance", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
     VkAndroidSurfaceCreateInfoKHR surfaceInfo{
         VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
-    surfaceInfo.window = gWindow;
-    result = vkCreateAndroidSurfaceKHR(gInstance, &surfaceInfo, nullptr, &gSurface);
+    surfaceInfo.window = nativeWindow;
+    result = vkCreateAndroidSurfaceKHR(instance, &surfaceInfo, nullptr, &surface);
     if (result != VK_SUCCESS) {
-        const std::string error = vkError("vkCreateAndroidSurfaceKHR", result);
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = errorText("vkCreateAndroidSurfaceKHR", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
-    uint32_t deviceCount = 0;
-    result = vkEnumeratePhysicalDevices(gInstance, &deviceCount, nullptr);
-    if (result != VK_SUCCESS || deviceCount == 0) {
-        const std::string error = "ERRO: nenhuma GPU Vulkan fisica foi encontrada.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+    uint32_t physicalCount = 0;
+    result = vkEnumeratePhysicalDevices(instance, &physicalCount, nullptr);
+    if (result != VK_SUCCESS || physicalCount == 0) {
+        const std::string message = "ERRO: nenhuma GPU Vulkan fisica encontrada.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
-
-    std::vector<VkPhysicalDevice> physicalDevices(deviceCount);
-    result = vkEnumeratePhysicalDevices(gInstance, &deviceCount, physicalDevices.data());
+    std::vector<VkPhysicalDevice> physicalDevices(physicalCount);
+    result = vkEnumeratePhysicalDevices(instance, &physicalCount, physicalDevices.data());
     if (result != VK_SUCCESS) {
-        const std::string error = vkError("vkEnumeratePhysicalDevices", result);
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = errorText("vkEnumeratePhysicalDevices", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
-    const char* swapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     bool selected = false;
     for (VkPhysicalDevice candidate : physicalDevices) {
         uint32_t familyCount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, nullptr);
         std::vector<VkQueueFamilyProperties> families(familyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.data());
-
         for (uint32_t i = 0; i < familyCount; ++i) {
             VkBool32 canPresent = VK_FALSE;
-            vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, gSurface, &canPresent);
-            if (families[i].queueCount > 0 &&
-                (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
-                canPresent == VK_TRUE) {
-                gPhysicalDevice = candidate;
-                gQueueFamily = i;
+            vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, surface, &canPresent);
+            if (families[i].queueCount &&
+                (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && canPresent) {
+                physicalDevice = candidate;
+                queueFamily = i;
                 selected = true;
                 break;
             }
         }
         if (selected) break;
     }
-
     if (!selected) {
-        const std::string error =
-            "ERRO: nenhuma fila Vulkan suporta graphics e apresentacao nesta Surface.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = "ERRO: nenhuma fila suporta graphics e present.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
     VkPhysicalDeviceProperties properties{};
-    vkGetPhysicalDeviceProperties(gPhysicalDevice, &properties);
-    gGpuName = properties.deviceName;
+    vkGetPhysicalDeviceProperties(physicalDevice, &properties);
+    gpuName = properties.deviceName;
 
-    uint32_t deviceExtensionCount = 0;
-    vkEnumerateDeviceExtensionProperties(gPhysicalDevice, nullptr, &deviceExtensionCount, nullptr);
-    std::vector<VkExtensionProperties> deviceExtensions(deviceExtensionCount);
+    uint32_t devExtCount = 0;
+    vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &devExtCount, nullptr);
+    std::vector<VkExtensionProperties> devExtensions(devExtCount);
     vkEnumerateDeviceExtensionProperties(
-            gPhysicalDevice, nullptr, &deviceExtensionCount, deviceExtensions.data());
-    if (!hasInstanceExtension(deviceExtensions, swapchainExtension)) {
-        const std::string error = "ERRO: GPU nao anuncia VK_KHR_swapchain.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+            physicalDevice, nullptr, &devExtCount, devExtensions.data());
+    if (!hasExtension(devExtensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+        const std::string message = "ERRO: VK_KHR_swapchain indisponivel nesta GPU.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-    queueInfo.queueFamilyIndex = gQueueFamily;
+    queueInfo.queueFamilyIndex = queueFamily;
     queueInfo.queueCount = 1;
     queueInfo.pQueuePriorities = &priority;
-
+    const char* swapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     deviceInfo.queueCreateInfoCount = 1;
     deviceInfo.pQueueCreateInfos = &queueInfo;
     deviceInfo.enabledExtensionCount = 1;
     deviceInfo.ppEnabledExtensionNames = &swapchainExtension;
-
-    result = vkCreateDevice(gPhysicalDevice, &deviceInfo, nullptr, &gDevice);
+    result = vkCreateDevice(physicalDevice, &deviceInfo, nullptr, &device);
     if (result != VK_SUCCESS) {
-        const std::string error = vkError("vkCreateDevice", result);
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = errorText("vkCreateDevice", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
-    vkGetDeviceQueue(gDevice, gQueueFamily, 0, &gPresentQueue);
+    vkGetDeviceQueue(device, queueFamily, 0, &graphicsQueue);
 
-    VkSurfaceCapabilitiesKHR capabilities{};
-    result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
-            gPhysicalDevice, gSurface, &capabilities);
+    VkSurfaceCapabilitiesKHR caps{};
+    result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &caps);
     if (result != VK_SUCCESS) {
-        const std::string error = vkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", result);
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = errorText("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
     uint32_t formatCount = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(gPhysicalDevice, gSurface, &formatCount, nullptr);
-    if (formatCount == 0) {
-        const std::string error = "ERRO: Surface nao oferece formatos Vulkan.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, nullptr);
+    if (!formatCount) {
+        const std::string message = "ERRO: Surface sem formatos Vulkan.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
     std::vector<VkSurfaceFormatKHR> formats(formatCount);
     vkGetPhysicalDeviceSurfaceFormatsKHR(
-            gPhysicalDevice, gSurface, &formatCount, formats.data());
+            physicalDevice, surface, &formatCount, formats.data());
 
     uint32_t modeCount = 0;
-    vkGetPhysicalDeviceSurfacePresentModesKHR(gPhysicalDevice, gSurface, &modeCount, nullptr);
-    if (modeCount == 0) {
-        const std::string error = "ERRO: Surface nao oferece modos de apresentacao.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &modeCount, nullptr);
+    if (!modeCount) {
+        const std::string message = "ERRO: Surface sem modos de apresentacao.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
     std::vector<VkPresentModeKHR> modes(modeCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(
-            gPhysicalDevice, gSurface, &modeCount, modes.data());
+            physicalDevice, surface, &modeCount, modes.data());
 
-    VkSurfaceFormatKHR chosenFormat = formats[0];
+    VkSurfaceFormatKHR chosen = formats[0];
     for (const auto& format : formats) {
         if (format.format == VK_FORMAT_R8G8B8A8_UNORM ||
             format.format == VK_FORMAT_B8G8R8A8_UNORM) {
-            chosenFormat = format;
+            chosen = format;
             break;
         }
     }
+    swapchainFormat = chosen.format;
 
-    VkExtent2D extent = capabilities.currentExtent;
-    if (extent.width == UINT32_MAX) {
-        const int32_t width = ANativeWindow_getWidth(gWindow);
-        const int32_t height = ANativeWindow_getHeight(gWindow);
-        extent.width = std::clamp(static_cast<uint32_t>(std::max(width, 1)),
-                capabilities.minImageExtent.width, capabilities.maxImageExtent.width);
-        extent.height = std::clamp(static_cast<uint32_t>(std::max(height, 1)),
-                capabilities.minImageExtent.height, capabilities.maxImageExtent.height);
+    swapchainExtent = caps.currentExtent;
+    if (swapchainExtent.width == UINT32_MAX) {
+        const int width = std::max(ANativeWindow_getWidth(nativeWindow), 1);
+        const int height = std::max(ANativeWindow_getHeight(nativeWindow), 1);
+        swapchainExtent.width = std::clamp(static_cast<uint32_t>(width),
+                caps.minImageExtent.width, caps.maxImageExtent.width);
+        swapchainExtent.height = std::clamp(static_cast<uint32_t>(height),
+                caps.minImageExtent.height, caps.maxImageExtent.height);
     }
 
-    uint32_t imageCount = capabilities.minImageCount + 1;
-    if (capabilities.maxImageCount > 0 && imageCount > capabilities.maxImageCount)
-        imageCount = capabilities.maxImageCount;
-
+    uint32_t desiredImages = caps.minImageCount + 1;
+    if (caps.maxImageCount && desiredImages > caps.maxImageCount)
+        desiredImages = caps.maxImageCount;
     VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
-    for (VkPresentModeKHR mode : modes) {
-        if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
-            presentMode = mode;
-            break;
-        }
-    }
+    for (VkPresentModeKHR mode : modes)
+        if (mode == VK_PRESENT_MODE_MAILBOX_KHR) presentMode = mode;
 
-    VkCompositeAlphaFlagBitsKHR compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    const VkCompositeAlphaFlagBitsKHR alphaOptions[] = {
+    const std::array<VkCompositeAlphaFlagBitsKHR, 4> alphaModes = {
         VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
         VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
         VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
         VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
     };
+    VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     bool alphaFound = false;
-    for (VkCompositeAlphaFlagBitsKHR option : alphaOptions) {
-        if (capabilities.supportedCompositeAlpha & option) {
-            compositeAlpha = option;
+    for (auto option : alphaModes) {
+        if (caps.supportedCompositeAlpha & option) {
+            alpha = option;
             alphaFound = true;
             break;
         }
     }
-    if (!alphaFound) {
-        const std::string error = "ERRO: Surface sem modo de alpha compativel.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+    if (!alphaFound || !(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+        const std::string message = "ERRO: Surface sem alpha ou uso color attachment compativel.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    if ((capabilities.supportedUsageFlags & usage) == 0) {
-        const std::string error = "ERRO: Surface nao suporta imagens COLOR_ATTACHMENT.";
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
-    }
-
-    VkSwapchainCreateInfoKHR swapchainInfo{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
-    swapchainInfo.surface = gSurface;
-    swapchainInfo.minImageCount = imageCount;
-    swapchainInfo.imageFormat = chosenFormat.format;
-    swapchainInfo.imageColorSpace = chosenFormat.colorSpace;
-    swapchainInfo.imageExtent = extent;
-    swapchainInfo.imageArrayLayers = 1;
-    swapchainInfo.imageUsage = usage;
-    swapchainInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    swapchainInfo.preTransform = capabilities.currentTransform;
-    swapchainInfo.compositeAlpha = compositeAlpha;
-    swapchainInfo.presentMode = presentMode;
-    swapchainInfo.clipped = VK_TRUE;
-
-    result = vkCreateSwapchainKHR(gDevice, &swapchainInfo, nullptr, &gSwapchain);
+    VkSwapchainCreateInfoKHR swapInfo{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    swapInfo.surface = surface;
+    swapInfo.minImageCount = desiredImages;
+    swapInfo.imageFormat = chosen.format;
+    swapInfo.imageColorSpace = chosen.colorSpace;
+    swapInfo.imageExtent = swapchainExtent;
+    swapInfo.imageArrayLayers = 1;
+    swapInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    swapInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    swapInfo.preTransform = caps.currentTransform;
+    swapInfo.compositeAlpha = alpha;
+    swapInfo.presentMode = presentMode;
+    swapInfo.clipped = VK_TRUE;
+    result = vkCreateSwapchainKHR(device, &swapInfo, nullptr, &swapchain);
     if (result != VK_SUCCESS) {
-        const std::string error = vkError("vkCreateSwapchainKHR", result);
-        destroyVulkan();
-        return env->NewStringUTF(error.c_str());
+        const std::string message = errorText("vkCreateSwapchainKHR", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
-    vkGetSwapchainImagesKHR(gDevice, gSwapchain, &gSwapchainImageCount, nullptr);
+    result = vkGetSwapchainImagesKHR(device, swapchain, &imageCount, nullptr);
+    if (result != VK_SUCCESS || imageCount == 0) {
+        const std::string message = errorText("vkGetSwapchainImagesKHR", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
+    swapchainImages.resize(imageCount);
+    result = vkGetSwapchainImagesKHR(device, swapchain, &imageCount, swapchainImages.data());
+    if (result != VK_SUCCESS) {
+        const std::string message = errorText("vkGetSwapchainImagesKHR(data)", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
 
+    std::string frameError;
+    if (!createFrameResources(frameError)) {
+        destroyBackend();
+        return env->NewStringUTF(frameError.c_str());
+    }
+
+    const std::string firstFrame = drawFrame();
     std::ostringstream out;
-    out << "VULKAN_SURFACE_OK\\n";
-    out << "Surface Android criada.\\n";
-    out << "GPU: " << gGpuName << "\\n";
-    out << "Fila graphics/present: " << gQueueFamily << "\\n";
-    out << "Swapchain criado: " << gSwapchainImageCount << " imagens\\n";
-    out << "Resolucao: " << extent.width << "x" << extent.height << "\\n";
-    out << "Modo de apresentacao: "
-        << (presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "FIFO");
+    out << "VULKAN_ANDROID_INICIALIZADO\\n";
+    out << "GPU: " << gpuName << "\\n";
+    out << "Surface: " << swapchainExtent.width << "x" << swapchainExtent.height << "\\n";
+    out << "Swapchain: " << imageCount << " imagens\\n";
+    out << "Present mode: "
+        << (presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "FIFO") << "\\n";
+    out << firstFrame;
     const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeRender(JNIEnv* env, jclass) {
-    std::ostringstream out;
-    if (gDevice == VK_NULL_HANDLE || gSwapchain == VK_NULL_HANDLE) {
-        out << "Vulkan ainda nao inicializado.";
-    } else {
-        out << "Backend Vulkan Android ativo.\\n";
-        out << "GPU: " << gGpuName << "\\n";
-        out << "Swapchain: " << gSwapchainImageCount << " imagens.\\n";
-        out << "Surface e fila de apresentacao inicializadas.";
-    }
-    const std::string message = out.str();
+    const std::string message = drawFrame();
     return env->NewStringUTF(message.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStop(JNIEnv*, jclass) {
-    destroyVulkan();
+    destroyBackend();
 }
