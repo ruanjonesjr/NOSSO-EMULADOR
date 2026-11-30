@@ -15,6 +15,16 @@ enum class CpuStopReason : uint8_t {
     MemoryFault
 };
 
+struct CpuContext {
+    std::array<uint64_t, 31> x{};
+    uint64_t pc{0};
+    uint64_t sp{0};
+    bool n{false};
+    bool z{false};
+    bool c{false};
+    bool v{false};
+};
+
 struct CpuRunResult {
     CpuStopReason reason{CpuStopReason::BudgetExhausted};
     uint64_t instructions{0};
@@ -30,6 +40,8 @@ public:
 
     CpuRunResult run(GuestMemory& memory, uint64_t instructionBudget);
     void reset(uint64_t entryPoint, uint64_t stackPointer = 0) noexcept;
+    CpuContext saveContext() const noexcept;
+    void loadContext(const CpuContext& context) noexcept;
 
 private:
     bool execute(uint32_t instruction, GuestMemory& memory, CpuRunResult& result);
