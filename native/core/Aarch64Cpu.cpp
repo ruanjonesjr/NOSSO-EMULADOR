@@ -94,7 +94,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const bool keep = (ins & 0x7F800000U) == 0x72800000U;
         const bool is64 = (ins >> 31) != 0;
         const unsigned shift = ((ins >> 21) & 3U) * 16U;
-        if (!is64 && shift >= 32) return false;
+        if (!is64 && shift >= 32) { result.reason = CpuStopReason::InvalidInstruction; result.exceptionCode = ins; return false; }
         const uint8_t rd = static_cast<uint8_t>(ins & 31U);
         const uint64_t mask = uint64_t{0xFFFF} << shift;
         const uint64_t immediate = uint64_t{(ins >> 5) & 0xFFFFU} << shift;
@@ -129,7 +129,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
         const uint8_t rd = static_cast<uint8_t>(ins & 31U);
         const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
-        if ((!is64 && amount >= 32) || shiftType == 3U) return false;
+        if ((!is64 && amount >= 32) || shiftType == 3U) { result.reason = CpuStopReason::InvalidInstruction; result.exceptionCode = ins; return false; }
         uint64_t right = (rm == 31 ? 0 : x[rm]) & mask;
         if (shiftType == 0U) right = (right << amount) & mask;
         else if (shiftType == 1U) right >>= amount;
@@ -149,7 +149,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const unsigned sizeLog2 = (ins >> 30) & 3U;
         const unsigned width = 1U << sizeLog2;
         const unsigned opc = (ins >> 22) & 3U;
-        if (opc > 1U) return false;
+        if (opc > 1U) { result.reason = CpuStopReason::InvalidInstruction; result.exceptionCode = ins; return false; }
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
         const uint8_t rt = static_cast<uint8_t>(ins & 31U);
         const uint64_t base = rn == 31 ? sp : x[rn];
@@ -208,7 +208,10 @@ CpuRunResult Aarch64Cpu::run(GuestMemory& memory, uint64_t instructionBudget) {
             return result;
         }
         pc += 4;
-        if (!execute(instruction, memory, result)) return result;
+        if (!execute(instruction, memory, result)) {
+            ++result.instructions;
+            return result;
+        }
         ++result.instructions;
     }
     result.reason = CpuStopReason::BudgetExhausted;
