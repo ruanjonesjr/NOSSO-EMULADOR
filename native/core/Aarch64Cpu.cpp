@@ -71,7 +71,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
     if ((ins & 0xFF000010U) == 0x54000000U) {
         if (conditionPassed(static_cast<uint8_t>(ins & 0xFU))) {
             const int64_t offset = static_cast<int64_t>(signExtend((ins >> 5) & 0x7FFFFU, 19) << 2);
-            pc = static_cast<uint64_t>(static_cast<int64_t>(pc) + offset);
+            pc = static_cast<uint64_t>(static_cast<int64_t>(instructionPc) + offset);
         }
         return true;
     }
