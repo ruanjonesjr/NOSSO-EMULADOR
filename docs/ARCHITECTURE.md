@@ -1,30 +1,27 @@
 # Arquitetura do NOSSO-EMULADOR
 
-O projeto está sendo implementado do zero. Nenhum código-fonte de outro emulador é usado como base.
+O projeto está sendo implementado do zero, sem código-fonte de outros emuladores.
 
-## Camadas
+## Android host
+A Activity apresenta a Surface Android e fornece seleção de arquivos por Storage Access Framework. As chamadas JNI são serializadas por um executor dedicado para evitar concorrência entre inicialização, renderização, carregamento e encerramento.
 
-- **Android host:** Activity, ciclo de vida, seleção de arquivos, Surface e entrada.
-- **Core:** memória virtual convidada, estado de CPU, execução em fatias e coordenação.
-- **CPU:** interpretador AArch64 próprio, ainda limitado a um subconjunto inicial de instruções.
-- **Kernel/HLE:** tabela de handles, objetos-base do kernel e despacho de SVC. Serviços individuais ainda precisam ser implementados.
-- **GPU:** backend Vulkan Android com Surface, swapchain e apresentação. Ainda não existe tradução de comandos gráficos do console nem pipeline 3D.
-- **Sistema de arquivos:** fonte de bytes aleatória, fonte em memória, leitor PFS0 somente leitura, decoder LZ4 raw-block e parser NSO de segmentos implementados. Integração com SAF/arquivos Android, HFS0, NCA, relocations, loader/mapeamento dos segmentos e montagem do sistema convidado ainda faltam. Esses leitores não descriptografam conteúdo.
-- **Áudio e controles:** APIs de host e tradução dos dispositivos convidados ainda por implementar.
+## Core e memória
+O core controla os estados Stopped, Ready, Running e Faulted. A memória convidada usa páginas de 4 KiB e permissões Read, Write e Execute. O carregador NSO mapeia cada segmento com permissões finais separadas, limpa BSS e reserva uma stack.
 
-## Estado real
+## CPU
+O interpretador AArch64 atual implementa um subconjunto de instruções inteiras e acessos de memória. Não é uma implementação completa da arquitetura: faltam instruções SIMD/FP, atomics, exceções completas, system registers, operações privilegiadas e grande parte da ISA usada por aplicações reais.
 
-A implementação atual é uma fundação de software, não um emulador funcional de jogos. O interpretador ainda cobre somente um subconjunto pequeno de instruções AArch64. Não há loader de executáveis do console, scheduler completo, serviços do sistema, tradução da GPU, áudio ou execução de jogos.
+## Kernel/HLE
+Há classes-base de objetos, tabela de handles e dispatcher de SVC. Os serviços do kernel do console, scheduler, threads, sincronização, IPC e objetos reais ainda precisam ser implementados.
 
-## Próximos marcos
+## Sistema de arquivos e executáveis
+Há ByteSource, fonte em memória, leitor PFS0, decoder LZ4 raw-block, parser NSO e carregador NSO para segmentos alinhados por página. O loader não faz relocations/imports, não descriptografa NCA e não inicia o sistema operacional convidado. NRO, HFS0, NCA, XCI e NSP completos ainda não são suportados.
 
-1. Ampliar e validar o interpretador AArch64 e o modelo de memória.
-2. Implementar leitores de contêineres e executáveis, com validação rigorosa de limites, relocations e mapeamento na memória.
-3. Implementar exceções, contexto de CPU, scheduler e sincronização.
-4. Criar loader de executáveis e sistema de arquivos convidado.
-5. Implementar objetos do kernel e serviços HLE necessários.
-6. Criar a tradução gráfica para Vulkan Android.
-7. Integrar áudio, controles, interface e gerenciamento de jogos.
-8. Somente depois da integração planejada, iniciar a campanha de compilação e validação no aparelho.
+## GPU
+O backend Vulkan Android cria VkInstance, VkSurfaceKHR, seleciona dispositivo/fila, cria swapchain, render pass, framebuffers, command buffers e apresenta uma imagem limpa. Isso comprova somente a estrutura de apresentação Vulkan no código; não há ainda GPU virtual, tradução de comandos do console, pipeline 3D, shaders, texturas, buffers ou gestão de memória gráfica.
 
-A compilação foi deliberadamente adiada durante a fase de implementação solicitada pelo usuário. Isso não significa que o código esteja validado; erros serão tratados na etapa de integração e testes.
+## Áudio, controles e interface de jogos
+Ainda não implementados.
+
+## Critério para declarar pronto
+O projeto só poderá ser considerado emulador funcional quando carregar o sistema convidado, executar código real com cobertura suficiente de CPU/HLE, traduzir comandos GPU, emitir áudio, aceitar controles e iniciar jogos de forma repetível em hardware Android. A compilação e os testes de dispositivo foram adiados a pedido do usuário, portanto o código ainda não está validado.
