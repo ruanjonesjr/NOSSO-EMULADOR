@@ -533,12 +533,12 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
 
     const std::string firstFrame = drawFrame();
     std::ostringstream out;
-    out << "VULKAN_ANDROID_INICIALIZADO\\n";
-    out << "GPU: " << gpuName << "\\n";
-    out << "Surface: " << swapchainExtent.width << "x" << swapchainExtent.height << "\\n";
-    out << "Swapchain: " << imageCount << " imagens\\n";
+    out << "VULKAN_ANDROID_INICIALIZADO\n";
+    out << "GPU: " << gpuName << "\n";
+    out << "Surface: " << swapchainExtent.width << "x" << swapchainExtent.height << "\n";
+    out << "Swapchain: " << imageCount << " imagens\n";
     out << "Present mode: "
-        << (presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "FIFO") << "\\n";
+        << (presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "FIFO") << "\n";
     out << firstFrame;
     const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
@@ -595,11 +595,11 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
     }
 
     std::ostringstream out;
-    out << "NSO_CARREGADO (nao significa jogo executavel)\\n";
-    out << "Entrada: 0x" << std::hex << loaded.entryPoint << "\\n";
-    out << "Base: 0x" << loaded.imageBase << "\\n";
-    out << "Imagem + BSS: 0x" << loaded.imageSize << "\\n";
-    out << "Stack: 0x" << loaded.stackPointer << "\\n";
+    out << "NSO_CARREGADO (nao significa jogo executavel)\n";
+    out << "Entrada: 0x" << std::hex << loaded.entryPoint << "\n";
+    out << "Base: 0x" << loaded.imageBase << "\n";
+    out << "Imagem + BSS: 0x" << loaded.imageSize << "\n";
+    out << "Stack: 0x" << loaded.stackPointer << "\n";
     out << "CPU pronta; loader ainda nao resolve relocations, imports ou servicos do sistema.";
     const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
