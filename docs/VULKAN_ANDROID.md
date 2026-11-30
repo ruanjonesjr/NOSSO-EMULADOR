@@ -1,27 +1,28 @@
-# Vulkan Android - Surface e Swapchain
+# Vulkan Android - backend de apresentacao inicial
 
-O aplicativo usa uma SurfaceView Java e entrega a Surface ao backend C++ por JNI.
-
-## Implementado
-- Carregamento do Vulkan do Android pelo link do sistema `libvulkan`.
-- Consulta das extensoes `VK_KHR_surface` e `VK_KHR_android_surface`.
-- Conversao de `android.view.Surface` para `ANativeWindow`.
+## O que esta no codigo
+- Activity Android com `SurfaceView`.
+- Passagem de `android.view.Surface` para C++ via JNI.
+- Conversao para `ANativeWindow`.
+- Carregamento do Vulkan fornecido pelo Android.
+- Habilitacao de `VK_KHR_surface` e `VK_KHR_android_surface`.
 - Criacao de `VkInstance` e `VkSurfaceKHR`.
-- Selecao de uma GPU com fila que suporte graphics e apresentacao na Surface.
+- Selecao de GPU e fila que suportam graphics + present.
 - Criacao do dispositivo logico com `VK_KHR_swapchain`.
-- Consulta dos formatos, modos de apresentacao e capacidades da Surface.
-- Criacao do `VkSwapchainKHR`.
-- Liberacao dos recursos Vulkan no encerramento da Surface.
+- Consulta de formatos, capacidades e modos de apresentacao.
+- Criacao de `VkSwapchainKHR`.
+- Image views, render pass, framebuffers e command buffers.
+- Semaphores e fence para sincronizacao de um frame.
+- Limpeza dos recursos nativos ao encerrar a Surface.
+- Primeiro comando de desenho: limpar a imagem com uma cor e apresentar pelo `vkQueuePresentKHR`.
 
-## Ainda falta
-- Criar image views e render pass.
-- Criar framebuffers e pipeline grafico.
-- Criar command buffers e sincronizacao por frame.
-- Adquirir imagens, submeter comandos e chamar `vkQueuePresentKHR`.
-- Recriar o swapchain em mudancas de orientacao/tamanho e perda da Surface.
-- Validar a compilacao e executar no dispositivo Android real.
+## Limites atuais
+Isto e um teste real de inicializacao e apresentacao Vulkan, nao um emulador Switch nem um renderer completo. Ainda nao ha shaders, pipeline 3D, texturas, buffers, cache de pipeline, gerenciamento de memoria GPU, multiplos frames em voo ou recriacao automatica do swapchain em rotacao/perda da Surface.
 
-## Validacao
-O resultado de `vulkaninfo` no Termux nao confirma o driver usado pelo APK. A validacao deve acontecer dentro do aplicativo, que consulta o loader Vulkan do Android e informa a GPU selecionada.
+O caminho de apresentacao atual e intencionalmente simples para validar o ciclo acquire -> submit -> present antes de adicionar complexidade. Nao deve ser usado como referencia de desempenho.
 
-A criacao do swapchain e um marco de inicializacao; ainda nao significa que o backend ja desenha ou apresenta frames.
+## Build automatizado
+O workflow `.github/workflows/android-apk.yml` compila o APK ARM64 em GitHub Actions e publica o APK como artifact quando a execucao do workflow termina com sucesso.
+
+## Validacao no aparelho
+A compilacao em CI verifica a construcao do APK, mas nao prova que o driver Vulkan do aparelho aceita a Surface. A validacao final exige instalar e abrir o APK num dispositivo Android com Vulkan, verificar a GPU reportada e confirmar que o resultado mostra `FRAME_OK`.
