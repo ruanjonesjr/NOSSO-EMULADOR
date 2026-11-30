@@ -11,7 +11,7 @@
 
 namespace {
 VkInstance gInstance = VK_NULL_HANDLE;
-VkAndroidSurfaceKHR gSurface = VK_NULL_HANDLE;
+VkSurfaceKHR gSurface = VK_NULL_HANDLE;
 VkPhysicalDevice gPhysicalDevice = VK_NULL_HANDLE;
 VkDevice gDevice = VK_NULL_HANDLE;
 VkQueue gPresentQueue = VK_NULL_HANDLE;
