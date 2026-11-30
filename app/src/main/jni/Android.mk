@@ -6,8 +6,10 @@ LOCAL_SRC_FILES := \
     VulkanProbe.cpp \
     ../../../../native/core/GuestMemory.cpp \
     ../../../../native/core/Aarch64Cpu.cpp \
-    ../../../../native/core/EmulatorCore.cpp \\\n    ../../../../native/hle/HandleTable.cpp \\\n    ../../../../native/hle/SvcDispatcher.cpp
-LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../../../native/core
+    ../../../../native/core/EmulatorCore.cpp \
+    ../../../../native/hle/HandleTable.cpp \
+    ../../../../native/hle/SvcDispatcher.cpp
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../../../native/core $(LOCAL_PATH)/../../../../native/hle
 LOCAL_CPPFLAGS := -std=c++17 -Wall -Wextra -Werror -DVK_USE_PLATFORM_ANDROID_KHR
 LOCAL_LDLIBS := -lvulkan -landroid -llog
 include $(BUILD_SHARED_LIBRARY)
