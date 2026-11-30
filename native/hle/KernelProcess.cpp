@@ -1,0 +1,86 @@
+#include "KernelProcess.hpp"
+
+#include <utility>
+
+namespace nosso::hle {
+
+KernelProcess::KernelProcess(uint64_t processId) noexcept
+    : KernelObject(KernelObjectType::Process), processId_(processId) {}
+
+ProcessState KernelProcess::state() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_;
+}
+
+bool KernelProcess::start() noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (processId_ == 0 || state_ != ProcessState::Created) return false;
+    state_ = ProcessState::Running;
+    return true;
+}
+
+bool KernelProcess::terminate() noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_ == ProcessState::Terminated) return false;
+    state_ = ProcessState::Terminated;
+    memory_.clear();
+    handles_.clear();
+    return true;
+}
+
+bool KernelProcess::mapMemory(uint64_t address, uint64_t size, nosso::MemoryPermission permission) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ != ProcessState::Terminated && memory_.map(address, size, permission);
+}
+
+bool KernelProcess::unmapMemory(uint64_t address, uint64_t size) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ != ProcessState::Terminated && memory_.unmap(address, size);
+}
+
+bool KernelProcess::protectMemory(uint64_t address, uint64_t size, nosso::MemoryPermission permission) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ != ProcessState::Terminated && memory_.protect(address, size, permission);
+}
+
+bool KernelProcess::readMemory(uint64_t address, void* destination, size_t size) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ != ProcessState::Terminated && memory_.read(address, destination, size);
+}
+
+bool KernelProcess::writeMemory(uint64_t address, const void* source, size_t size) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ != ProcessState::Terminated && memory_.write(address, source, size);
+}
+
+bool KernelProcess::fetchInstruction(uint64_t address, uint32_t& instruction) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ != ProcessState::Terminated && memory_.fetch32(address, instruction);
+}
+
+uint64_t KernelProcess::mappedBytes() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return memory_.mappedBytes();
+}
+
+HandleTable::Handle KernelProcess::insertHandle(std::shared_ptr<KernelObject> object) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ == ProcessState::Terminated ? 0 : handles_.insert(std::move(object));
+}
+
+std::shared_ptr<KernelObject> KernelProcess::getHandle(HandleTable::Handle handle) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ == ProcessState::Terminated ? std::shared_ptr<KernelObject>{} : handles_.get(handle);
+}
+
+bool KernelProcess::closeHandle(HandleTable::Handle handle) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ != ProcessState::Terminated && handles_.close(handle);
+}
+
+size_t KernelProcess::handleCount() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return handles_.size();
+}
+
+} // namespace nosso::hle
