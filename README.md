@@ -8,7 +8,7 @@ Projeto independente de emulação para Android, com implementação própria em
 - Backend Vulkan Android que cria uma Surface, seleciona uma fila gráfica/apresentação, cria swapchain e apresenta um frame de limpeza.
 - Memória convidada paginada com permissões de leitura, escrita e execução.
 - Interpretador AArch64 inicial: branches, ADR/ADRP, MOVN/MOVZ/MOVK, ADD/SUB imediato e shifted-register, operações lógicas shifted-register, LDR/STR unsigned imediato, loads signed e LDP/STP.
-- Estruturas iniciais HLE: objetos-base, tabela de handles, dispatcher SVC, sessões IPC internas e objetos de processo com espaços de memória/handles próprios. O core associa threads a IDs de processo, mas a CPU ainda usa a memória global; isolamento efetivo ainda não está concluído.
+- Estruturas iniciais HLE: objetos-base, tabela de handles, dispatcher SVC, sessões IPC internas e objetos de processo com espaços de memória/handles próprios. A CPU executa cada thread usando a memória do processo proprietário, e o loader NSO mapeia segmentos e stack no processo-alvo. É uma separação básica de endereços, ainda sem os mecanismos completos de memória compartilhada e ABI Horizon.
 - Leitor PFS0, decoder LZ4 raw-block, parser de segmentos NSO e carregador NSO com mapeamento de páginas.
 - Seletor de arquivos Android para carregar um NSO descompactado.
 
@@ -26,7 +26,7 @@ O interpretador AArch64 cobre apenas um subconjunto de instruções. O kernel/HL
 
 1. Expandir a ISA AArch64, exceções, contexto, atomics e operações SIMD/FP.
 2. Implementar loader completo, relocations, imports, NRO e formatos de contêiner adicionais.
-3. Implementar scheduler, sincronização, memória compartilhada e serviços HLE.
+3. Completar scheduler, sincronização, memória compartilhada, permissões/regiões do sistema e serviços HLE.
 4. Implementar sistema de arquivos do console e gerenciamento de chaves/conteúdo por fluxos legais e documentados.
 5. Implementar GPU virtual e tradução de comandos gráficos para Vulkan Android.
 6. Implementar áudio, controles, interface de jogos e gerenciamento do ciclo de vida.
