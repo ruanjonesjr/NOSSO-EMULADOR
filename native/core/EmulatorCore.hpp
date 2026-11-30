@@ -5,6 +5,7 @@
 #include "../hle/ThreadScheduler.hpp"
 #include "../hle/KernelProcess.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
