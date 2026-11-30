@@ -1,14 +1,23 @@
 package com.ruanjonesjr.nossoemulador;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
+    private static final int REQUEST_OPEN_NSO = 1001;
+    private static final int MAX_NSO_BYTES = 512 * 1024 * 1024;
+
     static {
         System.loadLibrary("vulkan_probe");
     }
@@ -18,6 +27,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private static native String nativeStart(Surface surface);
     private static native String nativeRender();
+    private static native String nativeLoadNso(byte[] data);
     private static native void nativeStop();
 
     @Override
@@ -30,8 +40,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         status = new TextView(this);
         status.setTextSize(14);
         status.setPadding(20, 20, 20, 20);
-        status.setText("NOSSO-EMULADOR\\nAguardando Surface Android...");
+        status.setText("NOSSO-EMULADOR\nVulkan Android e núcleo próprio");
         root.addView(status, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Button openNso = new Button(this);
+        openNso.setText("Abrir executável NSO");
+        openNso.setOnClickListener(view -> openNsoPicker());
+        root.addView(openNso, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -43,16 +60,50 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         setContentView(root);
     }
 
+    private void openNsoPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, REQUEST_OPEN_NSO);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_OPEN_NSO || resultCode != RESULT_OK ||
+                data == null || data.getData() == null) return;
+
+        Uri uri = data.getData();
+        status.setText("Lendo executável selecionado...");
+        new Thread(() -> {
+            String message;
+            try (InputStream input = getContentResolver().openInputStream(uri);
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                if (input == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (output.size() > MAX_NSO_BYTES - count)
+                        throw new IllegalArgumentException("Arquivo acima do limite de 512 MiB.");
+                    output.write(buffer, 0, count);
+                }
+                message = nativeLoadNso(output.toByteArray());
+            } catch (Exception error) {
+                message = "Falha ao abrir NSO: " + error.getMessage();
+            }
+            final String result = message;
+            runOnUiThread(() -> status.setText(result));
+        }, "NsoLoader").start();
+    }
+
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         new Thread(() -> {
             String result;
             try {
                 result = nativeStart(holder.getSurface());
-                nativeReady = result.startsWith("VULKAN_SURFACE_OK");
-                if (nativeReady) {
-                    result = result + "\\n\\n" + nativeRender();
-                }
+                nativeReady = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
+                if (nativeReady) result = result + "\n\n" + nativeRender();
             } catch (Throwable error) {
                 result = "Falha ao iniciar Vulkan Surface: " + error;
                 nativeReady = false;
