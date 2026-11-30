@@ -1,5 +1,7 @@
 #include "EmulatorCore.hpp"
 
+#include <utility>
+
 namespace nosso {
 
 bool EmulatorCore::initialize() {
@@ -27,6 +29,10 @@ bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     return true;
 }
 
+bool EmulatorCore::registerSvc(uint32_t svcId, hle::SvcDispatcher::Handler handler) {
+    return state_ != CoreState::Stopped && svcDispatcher_.registerHandler(svcId, std::move(handler));
+}
+
 CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
     if (state_ != CoreState::Running) {
         CpuRunResult result{};
@@ -37,7 +43,16 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
     if (result.reason == CpuStopReason::InvalidInstruction || result.reason == CpuStopReason::MemoryFault) {
         state_ = CoreState::Faulted;
     } else if (result.reason == CpuStopReason::SupervisorCall) {
-        state_ = CoreState::Ready; // HLE dispatch will resume the CPU after handling the SVC.
+        hle::SvcContext context{};
+        context.x = cpu_.x;
+        context.pc = cpu_.pc;
+        context.sp = cpu_.sp;
+        const auto svcResult = svcDispatcher_.dispatch(result.exceptionCode, context);
+        cpu_.x = context.x;
+        cpu_.pc = context.pc;
+        cpu_.sp = context.sp;
+        state_ = svcResult == hle::SvcResult::Handled ? CoreState::Running : CoreState::Faulted;
+        if (svcResult != hle::SvcResult::Handled) result.reason = CpuStopReason::InvalidInstruction;
     }
     return result;
 }
