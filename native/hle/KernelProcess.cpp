@@ -58,14 +58,6 @@ bool KernelProcess::fetchInstruction(uint64_t address, uint32_t& instruction) co
     return state_ == ProcessState::Running && memory_.fetch32(address, instruction);
 }
 
-bool KernelProcess::accessMemory(const std::function<void(nosso::GuestMemory&)>& operation) {
-    if (!operation) return false;
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (state_ != ProcessState::Running) return false;
-    operation(memory_);
-    return true;
-}
-
 uint64_t KernelProcess::mappedBytes() const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     return memory_.mappedBytes();
