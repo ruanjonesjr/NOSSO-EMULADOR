@@ -9,6 +9,12 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <memory>
+#include <cstdint>
+#include "../../../../native/core/EmulatorCore.hpp"
+#include "../../../../native/fs/MemoryByteSource.hpp"
+#include "../../../../native/fs/NsoImage.hpp"
+#include "../../../../native/fs/NsoLoader.hpp"
 
 namespace {
 VkInstance instance = VK_NULL_HANDLE;
@@ -32,6 +38,7 @@ std::vector<VkImageView> imageViews;
 std::vector<VkFramebuffer> framebuffers;
 std::vector<VkCommandBuffer> commandBuffers;
 std::string gpuName;
+nosso::EmulatorCore guestCore;
 
 std::string errorText(const char* operation, VkResult result) {
     std::ostringstream out;
@@ -539,6 +546,61 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeRender(JNIEnv* env, jclass) {
     const std::string message = drawFrame();
+    return env->NewStringUTF(message.c_str());
+}
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
+        JNIEnv* env, jclass, jbyteArray javaData) {
+    if (javaData == nullptr) {
+        const std::string message = "ERRO: arquivo NSO vazio.";
+        return env->NewStringUTF(message.c_str());
+    }
+    const jsize length = env->GetArrayLength(javaData);
+    if (length <= 0 || static_cast<uint64_t>(length) > 512ULL * 1024ULL * 1024ULL) {
+        const std::string message = "ERRO: tamanho de NSO invalido ou acima de 512 MiB.";
+        return env->NewStringUTF(message.c_str());
+    }
+
+    std::vector<uint8_t> bytes(static_cast<size_t>(length));
+    env->GetByteArrayRegion(javaData, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        const std::string message = "ERRO: nao foi possivel ler os bytes do arquivo.";
+        return env->NewStringUTF(message.c_str());
+    }
+
+    auto source = std::make_shared<nosso::fs::MemoryByteSource>(std::move(bytes));
+    nosso::fs::NsoImage image;
+    if (!image.open(source)) {
+        const std::string message = "ERRO: arquivo nao e um NSO valido ou possui segmentos invalidos.";
+        return env->NewStringUTF(message.c_str());
+    }
+
+    guestCore.shutdown();
+    if (!guestCore.initialize()) {
+        const std::string message = "ERRO: nao foi possivel inicializar o nucleo convidado.";
+        return env->NewStringUTF(message.c_str());
+    }
+
+    const auto loaded = nosso::fs::NsoLoader::load(
+            guestCore, image, 0x10000000ULL, 0x70000000ULL, 0x00100000ULL);
+    if (!loaded.success || !guestCore.start(loaded.entryPoint, loaded.stackPointer)) {
+        guestCore.shutdown();
+        const std::string message =
+                "ERRO: NSO valido, mas nao foi possivel mapear seus segmentos na memoria convidada.";
+        return env->NewStringUTF(message.c_str());
+    }
+
+    std::ostringstream out;
+    out << "NSO_CARREGADO (nao significa jogo executavel)\\n";
+    out << "Entrada: 0x" << std::hex << loaded.entryPoint << "\\n";
+    out << "Base: 0x" << loaded.imageBase << "\\n";
+    out << "Imagem + BSS: 0x" << loaded.imageSize << "\\n";
+    out << "Stack: 0x" << loaded.stackPointer << "\\n";
+    out << "CPU pronta; loader ainda nao resolve relocations, imports ou servicos do sistema.";
+    const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
 }
 
