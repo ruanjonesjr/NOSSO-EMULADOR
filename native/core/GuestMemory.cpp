@@ -15,16 +15,11 @@ bool hasPermission(MemoryPermission actual, MemoryPermission required) {
 
 bool GuestMemory::map(uint64_t address, uint64_t size, MemoryPermission permission) {
     if (size == 0 || (address % PageSize) != 0 || (size % PageSize) != 0 ||
-        address > std::numeric_limits<uint64_t>::max() - size) {
-        return false;
-    }
-
+        address > std::numeric_limits<uint64_t>::max() - size) return false;
     const uint64_t first = address / PageSize;
     const uint64_t count = size / PageSize;
-    for (uint64_t i = 0; i < count; ++i) {
+    for (uint64_t i = 0; i < count; ++i)
         if (pages_.find(first + i) != pages_.end()) return false;
-    }
-
     for (uint64_t i = 0; i < count; ++i) {
         auto page = std::make_unique<Page>();
         page->permission = permission;
@@ -35,14 +30,12 @@ bool GuestMemory::map(uint64_t address, uint64_t size, MemoryPermission permissi
 
 bool GuestMemory::unmap(uint64_t address, uint64_t size) {
     if (size == 0 || (address % PageSize) != 0 || (size % PageSize) != 0 ||
-        address > std::numeric_limits<uint64_t>::max() - size) {
-        return false;
-    }
+        address > std::numeric_limits<uint64_t>::max() - size) return false;
     const uint64_t first = address / PageSize;
     const uint64_t count = size / PageSize;
-    for (uint64_t i = 0; i < count; ++i) {
-        if (pages_.erase(first + i) != 1) return false;
-    }
+    for (uint64_t i = 0; i < count; ++i)
+        if (pages_.find(first + i) == pages_.end()) return false;
+    for (uint64_t i = 0; i < count; ++i) pages_.erase(first + i);
     return true;
 }
 
@@ -69,9 +62,7 @@ bool GuestMemory::read(uint64_t address, void* destination, size_t size) const {
         const size_t offset = static_cast<size_t>(cursor % PageSize);
         const size_t amount = std::min(remaining, static_cast<size_t>(PageSize) - offset);
         std::memcpy(out, it->second->bytes.data() + offset, amount);
-        out += amount;
-        cursor += amount;
-        remaining -= amount;
+        out += amount; cursor += amount; remaining -= amount;
     }
     return true;
 }
@@ -86,17 +77,18 @@ bool GuestMemory::write(uint64_t address, const void* source, size_t size) {
         const size_t offset = static_cast<size_t>(cursor % PageSize);
         const size_t amount = std::min(remaining, static_cast<size_t>(PageSize) - offset);
         std::memcpy(it->second->bytes.data() + offset, in, amount);
-        in += amount;
-        cursor += amount;
-        remaining -= amount;
+        in += amount; cursor += amount; remaining -= amount;
     }
     return true;
 }
 
 bool GuestMemory::fetch32(uint64_t address, uint32_t& instruction) const {
-    if ((address & 3U) != 0) return false;
-    if (!checkRange(address, sizeof(instruction), MemoryPermission::Execute)) return false;
-    return read(address, &instruction, sizeof(instruction));
+    if ((address & 3U) != 0 || !checkRange(address, sizeof(instruction), MemoryPermission::Execute))
+        return false;
+    const auto it = pages_.find(address / PageSize);
+    const size_t offset = static_cast<size_t>(address % PageSize);
+    std::memcpy(&instruction, it->second->bytes.data() + offset, sizeof(instruction));
+    return true;
 }
 
 uint64_t GuestMemory::mappedBytes() const noexcept {
