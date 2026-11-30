@@ -29,6 +29,8 @@ public:
 
     bool map(uint64_t address, uint64_t size, MemoryPermission permission);
     bool unmap(uint64_t address, uint64_t size);
+    bool protect(uint64_t address, uint64_t size, MemoryPermission permission);
+    void clear() noexcept;
     bool read(uint64_t address, void* destination, size_t size) const;
     bool write(uint64_t address, const void* source, size_t size);
     bool fetch32(uint64_t address, uint32_t& instruction) const;
