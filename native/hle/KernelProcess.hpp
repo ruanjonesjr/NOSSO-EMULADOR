@@ -6,9 +6,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 namespace nosso::hle {
 
@@ -32,7 +32,15 @@ public:
     bool readMemory(uint64_t address, void* destination, size_t size) const;
     bool writeMemory(uint64_t address, const void* source, size_t size);
     bool fetchInstruction(uint64_t address, uint32_t& instruction) const;
-    bool accessMemory(const std::function<void(nosso::GuestMemory&)>& operation);
+    // The callback runs while the process memory lock is held. It must use the
+    // supplied GuestMemory directly and must not call back into this process.
+    template <typename Operation>
+    bool accessMemory(Operation&& operation) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (state_ != ProcessState::Running) return false;
+        std::forward<Operation>(operation)(memory_);
+        return true;
+    }
     uint64_t mappedBytes() const noexcept;
 
     HandleTable::Handle insertHandle(std::shared_ptr<KernelObject> object);
