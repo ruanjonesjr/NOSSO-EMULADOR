@@ -18,6 +18,20 @@ void Aarch64Cpu::reset(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     n = z = c = v = false;
 }
 
+CpuContext Aarch64Cpu::saveContext() const noexcept {
+    return CpuContext{x, pc, sp, n, z, c, v};
+}
+
+void Aarch64Cpu::loadContext(const CpuContext& context) noexcept {
+    x = context.x;
+    pc = context.pc;
+    sp = context.sp;
+    n = context.n;
+    z = context.z;
+    c = context.c;
+    v = context.v;
+}
+
 bool Aarch64Cpu::conditionPassed(uint8_t condition) const noexcept {
     switch (condition & 0xFU) {
     case 0x0: return z;
