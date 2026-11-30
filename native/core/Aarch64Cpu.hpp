@@ -1,0 +1,39 @@
+#pragma once
+
+#include "GuestMemory.hpp"
+
+#include <array>
+#include <cstdint>
+
+namespace nosso {
+
+enum class CpuStopReason : uint8_t {
+    BudgetExhausted,
+    SupervisorCall,
+    Breakpoint,
+    InvalidInstruction,
+    MemoryFault
+};
+
+struct CpuRunResult {
+    CpuStopReason reason{CpuStopReason::BudgetExhausted};
+    uint64_t instructions{0};
+    uint32_t exceptionCode{0};
+};
+
+class Aarch64Cpu final {
+public:
+    std::array<uint64_t, 31> x{};
+    uint64_t pc{0};
+    uint64_t sp{0};
+    bool n{false}, z{false}, c{false}, v{false};
+
+    CpuRunResult run(GuestMemory& memory, uint64_t instructionBudget);
+    void reset(uint64_t entryPoint, uint64_t stackPointer = 0) noexcept;
+
+private:
+    bool execute(uint32_t instruction, GuestMemory& memory, CpuRunResult& result);
+    bool conditionPassed(uint8_t condition) const noexcept;
+};
+
+} // namespace nosso
