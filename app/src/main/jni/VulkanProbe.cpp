@@ -585,8 +585,14 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
         return env->NewStringUTF(message.c_str());
     }
 
+    const auto mainProcess = guestCore.findProcess(guestCore.mainProcessId());
+    if (!mainProcess) {
+        guestCore.shutdown();
+        const std::string message = "ERRO: processo principal nao possui espaco de memoria.";
+        return env->NewStringUTF(message.c_str());
+    }
     const auto loaded = nosso::fs::NsoLoader::load(
-            guestCore, image, 0x10000000ULL, 0x70000000ULL, 0x00100000ULL);
+            *mainProcess, image, 0x10000000ULL, 0x70000000ULL, 0x00100000ULL);
     if (!loaded.success || !guestCore.start(loaded.entryPoint, loaded.stackPointer)) {
         guestCore.shutdown();
         const std::string message =
