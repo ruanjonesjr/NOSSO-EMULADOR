@@ -12,6 +12,10 @@ struct SvcContext {
     std::array<uint64_t, 31> x{};
     uint64_t pc{0};
     uint64_t sp{0};
+    bool n{false};
+    bool z{false};
+    bool c{false};
+    bool v{false};
 };
 
 enum class SvcResult : uint8_t {
