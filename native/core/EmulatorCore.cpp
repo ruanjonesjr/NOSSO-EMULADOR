@@ -14,6 +14,7 @@ void EmulatorCore::shutdown() noexcept {
     state_ = CoreState::Stopped;
     memory_.clear();
     svcDispatcher_.clear();
+    scheduler_.reset();
 }
 
 bool EmulatorCore::mapGuestMemory(uint64_t address, uint64_t size, MemoryPermission permission) {
