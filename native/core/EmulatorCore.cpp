@@ -40,7 +40,7 @@ bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
 }
 
 uint64_t EmulatorCore::createGuestThread(uint64_t entryPoint, uint64_t stackPointer, int32_t priority) {
-    if (state_ == CoreState::Stopped || entryPoint == 0 || stackPointer == 0) return 0;
+    if (state_ != CoreState::Running || entryPoint == 0 || stackPointer == 0) return 0;
     hle::GuestCpuContext context{};
     context.pc = entryPoint;
     context.sp = stackPointer;
@@ -109,7 +109,9 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
     CpuRunResult result = cpu_.run(memory_, instructionBudget);
     active->context() = cpu_.saveContext();
     if (result.reason == CpuStopReason::InvalidInstruction || result.reason == CpuStopReason::MemoryFault) {
-        state_ = CoreState::Faulted;
+        scheduler_.terminate(activeThreadId_);
+        activeThreadId_ = 0;
+        if (!switchToNextThread()) state_ = CoreState::Faulted;
     } else if (result.reason == CpuStopReason::SupervisorCall) {
         hle::SvcContext context{};
         context.x = cpu_.x;
