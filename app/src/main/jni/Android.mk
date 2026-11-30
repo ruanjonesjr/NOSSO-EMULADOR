@@ -8,8 +8,8 @@ LOCAL_SRC_FILES := \
     ../../../../native/core/Aarch64Cpu.cpp \
     ../../../../native/core/EmulatorCore.cpp \
     ../../../../native/hle/HandleTable.cpp \
-    ../../../../native/hle/SvcDispatcher.cpp \\
-    ../../../../native/fs/MemoryByteSource.cpp \\
+    ../../../../native/hle/SvcDispatcher.cpp \
+    ../../../../native/fs/MemoryByteSource.cpp \
     ../../../../native/fs/Pfs0Archive.cpp
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../../../native/core $(LOCAL_PATH)/../../../../native/hle $(LOCAL_PATH)/../../../../native/fs
 LOCAL_CPPFLAGS := -std=c++17 -Wall -Wextra -Werror -DVK_USE_PLATFORM_ANDROID_KHR
