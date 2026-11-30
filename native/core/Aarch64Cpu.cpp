@@ -351,7 +351,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const bool link = (ins & 0x00200000U) != 0;
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
         const uint64_t target = rn == 31 ? 0 : x[rn];
-        if (link) x[30] = pc + 4;
+        if (link) x[30] = pc;
         pc = target;
         return true;
     }
