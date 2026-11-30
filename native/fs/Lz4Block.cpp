@@ -1,6 +1,7 @@
 #include "Lz4Block.hpp"
 
 #include <limits>
+#include <utility>
 
 namespace nosso::fs {
 namespace {
