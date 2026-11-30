@@ -24,9 +24,10 @@ using GuestCpuContext = nosso::CpuContext;
 
 class KernelThread final : public KernelObject {
 public:
-    KernelThread(uint64_t id, int32_t priority, const GuestCpuContext& context) noexcept;
+    KernelThread(uint64_t id, uint64_t processId, int32_t priority, const GuestCpuContext& context) noexcept;
 
     uint64_t id() const noexcept { return id_; }
+    uint64_t processId() const noexcept { return processId_; }
     int32_t priority() const noexcept { return priority_; }
     void setPriority(int32_t priority) noexcept { priority_ = priority; }
     GuestThreadState state() const noexcept { return state_; }
@@ -36,6 +37,7 @@ public:
 
 private:
     uint64_t id_{0};
+    uint64_t processId_{0};
     int32_t priority_{0};
     GuestThreadState state_{GuestThreadState::Created};
     GuestCpuContext context_{};
@@ -45,7 +47,8 @@ private:
 // priorities are selected round-robin by rotating the ready queue.
 class ThreadScheduler final {
 public:
-    std::shared_ptr<KernelThread> create(int32_t priority, const GuestCpuContext& context);
+    std::shared_ptr<KernelThread> create(int32_t priority, const GuestCpuContext& context, uint64_t processId = 1);
+    size_t terminateProcessThreads(uint64_t processId);
     std::shared_ptr<KernelThread> find(uint64_t id) const;
     std::shared_ptr<KernelThread> scheduleNext();
     bool yield(uint64_t id);
