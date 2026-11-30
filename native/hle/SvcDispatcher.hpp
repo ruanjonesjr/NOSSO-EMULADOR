@@ -1,0 +1,35 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <unordered_map>
+
+namespace nosso::hle {
+
+struct SvcContext {
+    std::array<uint64_t, 31> x{};
+    uint64_t pc{0};
+    uint64_t sp{0};
+};
+
+enum class SvcResult : uint8_t {
+    Handled,
+    NotImplemented,
+    InvalidCall
+};
+
+class SvcDispatcher final {
+public:
+    using Handler = std::function<SvcResult(SvcContext&)>;
+
+    bool registerHandler(uint32_t svcId, Handler handler);
+    bool unregisterHandler(uint32_t svcId);
+    SvcResult dispatch(uint32_t svcId, SvcContext& context) const;
+    size_t handlerCount() const noexcept;
+
+private:
+    std::unordered_map<uint32_t, Handler> handlers_;
+};
+
+} // namespace nosso::hle
