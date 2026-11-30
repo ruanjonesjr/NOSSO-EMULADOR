@@ -39,6 +39,53 @@ bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     return true;
 }
 
+uint64_t EmulatorCore::createGuestThread(uint64_t entryPoint, uint64_t stackPointer, int32_t priority) {
+    if (state_ == CoreState::Stopped || entryPoint == 0 || stackPointer == 0) return 0;
+    hle::GuestCpuContext context{};
+    context.pc = entryPoint;
+    context.sp = stackPointer;
+    const auto thread = scheduler_.create(priority, context);
+    return thread ? thread->id() : 0;
+}
+
+bool EmulatorCore::yieldGuestThread() {
+    if (activeThreadId_ == 0 || state_ != CoreState::Running) return false;
+    const auto active = scheduler_.find(activeThreadId_);
+    if (!active) return false;
+    active->context() = cpu_.saveContext();
+    if (!scheduler_.yield(activeThreadId_)) return false;
+    activeThreadId_ = 0;
+    return switchToNextThread();
+}
+
+bool EmulatorCore::waitGuestThread(uint64_t threadId) {
+    if (threadId == 0) return false;
+    if (threadId == activeThreadId_) {
+        const auto active = scheduler_.find(activeThreadId_);
+        if (!active) return false;
+        active->context() = cpu_.saveContext();
+    }
+    if (!scheduler_.setWaiting(threadId)) return false;
+    if (threadId == activeThreadId_) {
+        activeThreadId_ = 0;
+        switchToNextThread();
+    }
+    return true;
+}
+
+bool EmulatorCore::wakeGuestThread(uint64_t threadId) {
+    return scheduler_.wake(threadId);
+}
+
+bool EmulatorCore::terminateGuestThread(uint64_t threadId) {
+    if (!scheduler_.terminate(threadId)) return false;
+    if (threadId == activeThreadId_) {
+        activeThreadId_ = 0;
+        switchToNextThread();
+    }
+    return true;
+}
+
 bool EmulatorCore::registerSvc(uint32_t svcId, hle::SvcDispatcher::Handler handler) {
     return state_ != CoreState::Stopped && svcDispatcher_.registerHandler(svcId, std::move(handler));
 }
