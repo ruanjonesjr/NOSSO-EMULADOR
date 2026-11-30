@@ -31,7 +31,7 @@ bool loadSegment(const ByteSource& source, uint32_t flags, uint32_t compressionF
     segment.memorySize = readU32(descriptor + 8);
     const uint32_t storedSize = readU32(sizeBytes);
     if (segment.memorySize > MaximumSegmentSize || storedSize > MaximumSegmentSize ||
-        storedSize == 0 && segment.memorySize != 0 ||
+        (storedSize == 0 && segment.memorySize != 0) ||
         fileOffset > source.size() || storedSize > source.size() - fileOffset) return false;
 
     std::vector<uint8_t> encoded(storedSize);
