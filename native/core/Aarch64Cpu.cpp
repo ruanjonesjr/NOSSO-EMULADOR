@@ -121,41 +121,36 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
-    // ADD/SUB immediate (without flag update)
-    if ((ins & 0x3F000000U) == 0x11000000U) {
+    // ADD/SUB immediate, including flag-setting forms.
+    if ((ins & 0x1F000000U) == 0x11000000U) {
         const bool is64 = (ins >> 31) != 0;
         const bool subtract = ((ins >> 30) & 1U) != 0;
+        const bool setFlags = ((ins >> 29) & 1U) != 0;
         const unsigned shift = ((ins >> 22) & 1U) ? 12U : 0U;
         const uint64_t immediate = uint64_t{(ins >> 10) & 0xFFFU} << shift;
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
         const uint8_t rd = static_cast<uint8_t>(ins & 31U);
-        const uint64_t left = rn == 31 ? sp : x[rn];
-        uint64_t value = subtract ? left - immediate : left + immediate;
-        if (!is64) value = static_cast<uint32_t>(value);
-        if (rd == 31) sp = value; else x[rd] = value;
-        return true;
-    }
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t left = (rn == 31 ? sp : x[rn]) & mask;
+        const uint64_t right = immediate & mask;
+        const uint64_t value = (subtract ? left - right : left + right) & mask;
 
-    // MOVN / MOVZ / MOVK wide-immediate instructions.
-    if ((ins & 0x7F800000U) == 0x12800000U ||
-        (ins & 0x7F800000U) == 0x52800000U ||
-        (ins & 0x7F800000U) == 0x72800000U) {
-        const unsigned opc = (ins >> 29) & 3U;
-        const bool is64 = (ins >> 31) != 0;
-        const unsigned shift = ((ins >> 21) & 3U) * 16U;
-        if ((!is64 && shift >= 32) || opc == 1U) {
-            result.reason = CpuStopReason::InvalidInstruction;
-            result.exceptionCode = ins;
-            return false;
+        if (setFlags) {
+            const unsigned signBit = is64 ? 63U : 31U;
+            n = ((value >> signBit) & 1U) != 0;
+            z = value == 0;
+            if (subtract) {
+                c = left >= right;
+                v = (((left ^ right) & (left ^ value)) >> signBit & 1U) != 0;
+            } else {
+                c = value < left;
+                v = ((~(left ^ right) & (left ^ value)) >> signBit & 1U) != 0;
+            }
+            if (rd != 31) x[rd] = value;
+        } else {
+            if (rd == 31) sp = value;
+            else x[rd] = value;
         }
-        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
-        const uint64_t mask = uint64_t{0xFFFF} << shift;
-        const uint64_t immediate = uint64_t{(ins >> 5) & 0xFFFFU} << shift;
-        uint64_t value = immediate;
-        if (opc == 0U) value = ~immediate;
-        else if (opc == 3U) value = (rd == 31 ? 0 : x[rd]) & ~mask | immediate;
-        if (!is64) value = static_cast<uint32_t>(value);
-        if (rd != 31) x[rd] = value;
         return true;
     }
 
