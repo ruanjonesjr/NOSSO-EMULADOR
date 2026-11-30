@@ -8,7 +8,7 @@ Projeto independente de emulação para Android, com implementação própria em
 - Backend Vulkan Android que cria uma Surface, seleciona uma fila gráfica/apresentação, cria swapchain e apresenta um frame de limpeza.
 - Memória convidada paginada com permissões de leitura, escrita e execução.
 - Interpretador AArch64 inicial: branches, ADR/ADRP, MOVN/MOVZ/MOVK, ADD/SUB imediato e shifted-register, operações lógicas shifted-register, LDR/STR unsigned imediato, loads signed e LDP/STP.
-- Estruturas iniciais HLE: objetos-base, tabela de handles e dispatcher SVC.
+- Estruturas iniciais HLE: objetos-base, tabela de handles, dispatcher SVC, sessões IPC internas e objetos de processo com espaços de memória/handles próprios. O core associa threads a IDs de processo, mas a CPU ainda usa a memória global; isolamento efetivo ainda não está concluído.
 - Leitor PFS0, decoder LZ4 raw-block, parser de segmentos NSO e carregador NSO com mapeamento de páginas.
 - Seletor de arquivos Android para carregar um NSO descompactado.
 
