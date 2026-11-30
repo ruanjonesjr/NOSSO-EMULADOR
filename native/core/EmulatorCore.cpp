@@ -7,6 +7,7 @@ namespace nosso {
 bool EmulatorCore::initialize() {
     if (state_ != CoreState::Stopped) return false;
     processes_.clear();
+    memory_.clear();
     auto mainProcess = std::make_shared<hle::KernelProcess>(mainProcessId_);
     if (!mainProcess->start()) return false;
     processes_.emplace(mainProcessId_, std::move(mainProcess));
@@ -24,7 +25,6 @@ void EmulatorCore::shutdown() noexcept {
     activeThreadId_ = 0;
 }
 
-
 std::shared_ptr<hle::KernelProcess> EmulatorCore::createProcess(uint64_t processId) {
     if (state_ == CoreState::Stopped || processId == 0 || processes_.find(processId) != processes_.end()) return {};
     auto process = std::make_shared<hle::KernelProcess>(processId);
@@ -35,7 +35,7 @@ std::shared_ptr<hle::KernelProcess> EmulatorCore::createProcess(uint64_t process
 
 std::shared_ptr<hle::KernelProcess> EmulatorCore::findProcess(uint64_t processId) const {
     const auto it = processes_.find(processId);
-    return it == processes_.end() || it->second->state() == hle::ProcessState::Terminated
+    return it == processes_.end() || it->second->state() != hle::ProcessState::Running
         ? std::shared_ptr<hle::KernelProcess>{} : it->second;
 }
 
@@ -55,17 +55,19 @@ bool EmulatorCore::terminateProcess(uint64_t processId) {
 }
 
 bool EmulatorCore::mapGuestMemory(uint64_t address, uint64_t size, MemoryPermission permission) {
-    return state_ != CoreState::Stopped && memory_.map(address, size, permission);
+    const auto process = findProcess(mainProcessId_);
+    return process && process->mapMemory(address, size, permission);
 }
 
 bool EmulatorCore::loadCode(uint64_t address, const void* bytes, size_t size) {
-    return state_ != CoreState::Stopped && memory_.write(address, bytes, size);
+    const auto process = findProcess(mainProcessId_);
+    return process && process->writeMemory(address, bytes, size);
 }
 
 bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     if (state_ != CoreState::Ready) return false;
     cpu_.reset(entryPoint, stackPointer);
-    const auto thread = scheduler_.create(0, cpu_.saveContext());
+    const auto thread = scheduler_.create(0, cpu_.saveContext(), mainProcessId_);
     if (!thread) return false;
     const auto selected = scheduler_.scheduleNext();
     if (!selected) { scheduler_.reset(); return false; }
@@ -109,9 +111,7 @@ bool EmulatorCore::waitGuestThread(uint64_t threadId) {
     return true;
 }
 
-bool EmulatorCore::wakeGuestThread(uint64_t threadId) {
-    return scheduler_.wake(threadId);
-}
+bool EmulatorCore::wakeGuestThread(uint64_t threadId) { return scheduler_.wake(threadId); }
 
 bool EmulatorCore::terminateGuestThread(uint64_t threadId) {
     if (!scheduler_.terminate(threadId)) return false;
@@ -141,9 +141,20 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
         }
         active = scheduler_.find(activeThreadId_);
     }
+    if (!active) {
+        CpuRunResult fault{};
+        fault.reason = CpuStopReason::MemoryFault;
+        return fault;
+    }
+
     cpu_.loadContext(active->context());
-    CpuRunResult result = cpu_.run(memory_, instructionBudget);
+    CpuRunResult result{};
+    const auto process = findProcess(active->processId());
+    const bool executed = process && process->accessMemory(
+        [&](GuestMemory& processMemory) { result = cpu_.run(processMemory, instructionBudget); });
+    if (!executed) result.reason = CpuStopReason::MemoryFault;
     active->context() = cpu_.saveContext();
+
     if (result.reason == CpuStopReason::InvalidInstruction || result.reason == CpuStopReason::MemoryFault) {
         scheduler_.terminate(activeThreadId_);
         activeThreadId_ = 0;
