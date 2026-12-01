@@ -402,7 +402,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
         const uint8_t rd = static_cast<uint8_t>(ins & 31U);
         const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
-        if (invert || shiftType == 3U || (!is64 && amount >= 32)) {
+        if (shiftType == 3U || (!is64 && amount >= 32)) {
             result.reason = CpuStopReason::InvalidInstruction;
             result.exceptionCode = ins;
             return false;
@@ -415,6 +415,9 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
             const bool sign = ((right >> (width - 1U)) & 1U) != 0;
             right = (right >> amount) | (sign ? (mask << (width - amount)) : 0);
         }
+        // The N bit selects the inverted operand aliases: BIC, ORN, EON,
+        // and BICS. Inversion happens after the selected shift operation.
+        if (invert) right = (~right) & mask;
         const uint64_t left = (rn == 31 ? 0 : x[rn]) & mask;
         uint64_t value = 0;
         if (opc == 0U || opc == 3U) value = left & right;
