@@ -10,6 +10,7 @@
 #include <vector>
 #include <memory>
 #include <cstdint>
+#include <cstring>
 #include <atomic>
 #include <thread>
 #include <chrono>
