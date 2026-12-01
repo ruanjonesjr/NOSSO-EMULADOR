@@ -7,6 +7,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.system.Os;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
@@ -47,7 +49,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native String nativeStart(Surface surface);
     private static native String nativeRender();
     private static native String nativeLoadNso(byte[] data);
-    private static native String nativeInspectNsp(byte[] data);
+    private static native String nativeInspectNspFd(int fd, long size);
     private static native void nativeStop();
 
     private int dp(float value) {
@@ -226,22 +228,33 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         progress.setVisibility(View.VISIBLE);
         nativeExecutor.execute(() -> {
             String message;
-            try (InputStream input = getContentResolver().openInputStream(uri);
-                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                if (input == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
-                byte[] buffer = new byte[64 * 1024];
-                int count;
-                long total = 0;
-                while ((count = input.read(buffer)) != -1) {
-                    total += count;
-                    if (total > MAX_NSO_BYTES)
-                        throw new IllegalArgumentException("Arquivo acima do limite de 512 MiB.");
-                    output.write(buffer, 0, count);
-                    final long bytes = total;
-                    runOnUiThread(() -> status.setText(String.format(Locale.ROOT,
-                            "Lendo NSO… %.1f MiB", bytes / 1048576.0)));
+            try {
+                if (isNsp) {
+                    try (ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r")) {
+                        if (descriptor == null) throw new IllegalStateException("Não foi possível abrir o NSP.");
+                        long fileSize = Os.fstat(descriptor.getFileDescriptor()).st_size;
+                        if (fileSize < 16) throw new IllegalArgumentException("NSP vazio ou pequeno demais.");
+                        message = nativeInspectNspFd(descriptor.getFd(), fileSize);
+                    }
+                } else {
+                    try (InputStream input = getContentResolver().openInputStream(uri);
+                         ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                        if (input == null) throw new IllegalStateException("Não foi possível abrir o NSO.");
+                        byte[] buffer = new byte[64 * 1024];
+                        int count;
+                        long total = 0;
+                        while ((count = input.read(buffer)) != -1) {
+                            total += count;
+                            if (total > MAX_NSO_BYTES)
+                                throw new IllegalArgumentException("NSO acima do limite de 512 MiB.");
+                            output.write(buffer, 0, count);
+                            final long bytes = total;
+                            runOnUiThread(() -> status.setText(String.format(Locale.ROOT,
+                                    "Lendo NSO… %.1f MiB", bytes / 1048576.0)));
+                        }
+                        message = nativeLoadNso(output.toByteArray());
+                    }
                 }
-                message = isNsp ? nativeInspectNsp(output.toByteArray()) : nativeLoadNso(output.toByteArray());
             } catch (Exception error) {
                 message = "Falha ao abrir arquivo: " + error.getMessage();
             }
