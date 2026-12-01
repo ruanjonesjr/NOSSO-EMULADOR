@@ -17,6 +17,7 @@ LOCAL_SRC_FILES := \
     ../../../../native/hle/ThreadScheduler.cpp \
     ../../../../native/hle/SvcDispatcher.cpp \
     ../../../../native/fs/MemoryByteSource.cpp \
+    ../../../../native/fs/FileDescriptorByteSource.cpp \
     ../../../../native/fs/Pfs0Archive.cpp \
     ../../../../native/fs/Hfs0Archive.cpp \
     ../../../../native/fs/Lz4Block.cpp \
