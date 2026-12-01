@@ -48,6 +48,11 @@ void testValidArchive() {
     std::vector<uint8_t> data;
     require(archive.readFile(*entry, data), "read HFS0 entry");
     require(data.size() == 3 && data[0] == 'a' && data[2] == 'c', "HFS0 payload");
+    auto view = archive.openFileSource(*entry);
+    require(view && view->size() == 3, "create bounded HFS0 byte source");
+    uint8_t middle = 0;
+    require(view->read(1, &middle, 1) && middle == 'b', "read HFS0 byte source");
+    require(!view->read(3, &middle, 1), "reject read past HFS0 boundary");
 }
 void testRejectsInvalidArchive() {
     auto bytes = makeArchive();
