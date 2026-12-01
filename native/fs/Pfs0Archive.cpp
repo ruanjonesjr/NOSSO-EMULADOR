@@ -1,4 +1,5 @@
 #include "Pfs0Archive.hpp"
+#include "SubrangeByteSource.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -91,4 +92,9 @@ bool Pfs0Archive::readFile(const Pfs0Entry& entry, std::vector<uint8_t>& output)
     return true;
 }
 
+std::shared_ptr<const ByteSource> Pfs0Archive::openFileSource(const Pfs0Entry& entry) const {
+    if (!source_ || entry.offset > source_->size() || entry.size > source_->size() - entry.offset) return {};
+    auto view = std::make_shared<SubrangeByteSource>(source_, entry.offset, entry.size);
+    return view->isValid() ? view : std::shared_ptr<const ByteSource>{};
+}
 } // namespace nosso::fs
