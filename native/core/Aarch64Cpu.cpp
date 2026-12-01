@@ -387,7 +387,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
                       : static_cast<unsigned>(__builtin_clz(static_cast<uint32_t>(source))));
         } else if (operation == 5U) {
             const bool negative = ((source >> (width - 1U)) & 1U) != 0;
-            const uint64_t shifted = negative ? ~source : source;
+            const uint64_t shifted = (negative ? ~source : source) & mask;
             value = shifted == 0 ? width - 1U :
                 (is64 ? static_cast<unsigned>(__builtin_clzll(shifted)) - 1U
                       : static_cast<unsigned>(__builtin_clz(static_cast<uint32_t>(shifted))) - 1U);
