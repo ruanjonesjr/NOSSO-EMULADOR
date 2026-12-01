@@ -3,6 +3,9 @@ name: Android APK
 # A compilação fica manual enquanto o núcleo do emulador está sendo desenvolvido.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
