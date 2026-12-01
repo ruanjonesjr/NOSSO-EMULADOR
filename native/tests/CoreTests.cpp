@@ -75,6 +75,28 @@ void testBitfieldAndMultiplyDivide() {
     require(cpu.x[4] == 7, "UDIV result");
 }
 
+void testLogicalImmediate() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x7000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map logical-immediate code");
+    const std::array<uint32_t, 2> code{{
+        0xB2401FE0U, // ORR X0, XZR, #0xFF
+        0x92401C21U  // AND X1, X1, #0xFF
+    }};
+    require(memory.write(0x7000, code.data(), sizeof(code)), "write logical-immediate code");
+    require(memory.protect(0x7000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect logical-immediate code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x7000);
+    cpu.x[1] = 0x1234U;
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "logical-immediate slice completes");
+    require(cpu.x[0] == 0xFFU, "ORR logical immediate result");
+    require(cpu.x[1] == 0x34U, "AND logical immediate result");
+}
+
 void testRegisterOffsetLoad() {
     nosso::GuestMemory memory;
     require(memory.map(0x5000, nosso::GuestMemory::PageSize,
@@ -123,6 +145,7 @@ int main() {
     testIntegerExecution();
     testBitfieldAndMultiplyDivide();
     testLiteralLoad();
+    testLogicalImmediate();
     testRegisterOffsetLoad();
     std::cout << "All native core tests passed\n";
     return 0;
