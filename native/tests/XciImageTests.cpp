@@ -64,7 +64,7 @@ void invalid() {
             "reject invalid card header");
 
     bytes = validXci();
-    bytes[0x10000 + 0x10 + 0x20] = 'x';
+    bytes[0x10000 + 0x10 + 0x14] = 0xFF;
     nosso::fs::XciImage badSecure;
     require(!badSecure.open(std::make_shared<nosso::fs::MemoryByteSource>(bytes)),
             "reject malformed secure partition");
