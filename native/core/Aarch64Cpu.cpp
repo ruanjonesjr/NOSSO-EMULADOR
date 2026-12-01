@@ -448,8 +448,9 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
                 ? (rn == 31 ? 0 : x[rn])
                 : (rm == 31 ? 0 : x[rm]);
         if (!conditionPassed(condition)) {
-            if (invert) value = ~value;
-            if (increment) value = (invert ? (~value + 1U) : (value + 1U));
+            if (invert && increment) value = ~value + 1U; // CSNEG
+            else if (invert) value = ~value;              // CSINV
+            else if (increment) value = value + 1U;       // CSINC
         }
         value &= mask;
         if (rd != 31) x[rd] = value;
