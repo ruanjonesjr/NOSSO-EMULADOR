@@ -280,7 +280,7 @@ bool createFrameResources(std::string& error) {
 }
 
 std::string drawFrame() {
-    if (!device || !swapchain || commandBuffers.empty())
+    if (!device || !swapchain || !frameFence || commandBuffers.empty())
         return "ERRO: backend Vulkan nao esta pronto.";
 
     VkResult result = vkWaitForFences(device, 1, &frameFence, VK_TRUE, UINT64_MAX);
@@ -309,7 +309,18 @@ std::string drawFrame() {
     submit.pSignalSemaphores = &renderFinished;
 
     result = vkQueueSubmit(graphicsQueue, 1, &submit, frameFence);
-    if (result != VK_SUCCESS) return errorText("vkQueueSubmit", result);
+    if (result != VK_SUCCESS) {
+        // A failed submit cannot be relied upon to signal the reset fence.
+        // Replace it with a signaled fence so a later frame never waits
+        // forever on work that was not accepted by the queue.
+        vkDestroyFence(device, frameFence, nullptr);
+        frameFence = VK_NULL_HANDLE;
+        VkFenceCreateInfo recoveryInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        recoveryInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        const VkResult recovery = vkCreateFence(device, &recoveryInfo, nullptr, &frameFence);
+        if (recovery != VK_SUCCESS) frameFence = VK_NULL_HANDLE;
+        return errorText("vkQueueSubmit", result);
+    }
 
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     present.waitSemaphoreCount = 1;
