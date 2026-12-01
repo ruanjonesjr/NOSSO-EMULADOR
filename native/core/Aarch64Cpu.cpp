@@ -304,15 +304,27 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
             value = static_cast<uint64_t>(wide) & mask;
             carryOut = is64 ? (wide >> 64) != 0
                             : (wide >> 32) != 0;
-            const uint64_t signMask = uint64_t{1} << (width - 1U);
-            overflow = ((~(left ^ right) & (left ^ value)) & signMask) != 0;
+            const __int128 signedLeft = is64 ? static_cast<__int128>(static_cast<int64_t>(left))
+                                              : static_cast<__int128>(static_cast<int32_t>(left));
+            const __int128 signedRight = is64 ? static_cast<__int128>(static_cast<int64_t>(right))
+                                               : static_cast<__int128>(static_cast<int32_t>(right));
+            const __int128 signedResult = signedLeft + signedRight + carryIn;
+            const __int128 signedMin = -(__int128{1} << (width - 1U));
+            const __int128 signedMax = (__int128{1} << (width - 1U)) - 1;
+            overflow = signedResult < signedMin || signedResult > signedMax;
         } else {
             const uint64_t borrow = carryIn ? 0U : 1U;
             const __uint128_t subtrahend = static_cast<__uint128_t>(right) + borrow;
             value = (left - static_cast<uint64_t>(subtrahend)) & mask;
             carryOut = static_cast<__uint128_t>(left) >= subtrahend;
-            const uint64_t signMask = uint64_t{1} << (width - 1U);
-            overflow = (((left ^ right) & (left ^ value)) & signMask) != 0;
+            const __int128 signedLeft = is64 ? static_cast<__int128>(static_cast<int64_t>(left))
+                                              : static_cast<__int128>(static_cast<int32_t>(left));
+            const __int128 signedRight = is64 ? static_cast<__int128>(static_cast<int64_t>(right))
+                                               : static_cast<__int128>(static_cast<int32_t>(right));
+            const __int128 signedResult = signedLeft - signedRight - borrow;
+            const __int128 signedMin = -(__int128{1} << (width - 1U));
+            const __int128 signedMax = (__int128{1} << (width - 1U)) - 1;
+            overflow = signedResult < signedMin || signedResult > signedMax;
         }
         if (rd != 31) x[rd] = value;
         if (setFlags) {
