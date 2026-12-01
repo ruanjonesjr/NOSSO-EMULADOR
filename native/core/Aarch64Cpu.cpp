@@ -659,6 +659,58 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // One-source integer operations: RBIT, REV16/32/64, CLZ and CLS.
+    if ((ins & 0x5FE00000U) == 0x5AC00000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned width = is64 ? 64U : 32U;
+        const unsigned operation = (ins >> 10) & 0x3FU;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t source = (rn == 31U ? 0U : x[rn]) & mask;
+        uint64_t value = 0;
+        if (operation == 0U) {
+            for (unsigned bit = 0; bit < width; ++bit)
+                value |= ((source >> bit) & 1U) << (width - 1U - bit);
+        } else if (operation >= 1U && operation <= 3U) {
+            const unsigned chunk = operation == 1U ? 2U :
+                                   operation == 2U ? 4U : width / 8U;
+            if (chunk > width / 8U) {
+                result.reason = CpuStopReason::InvalidInstruction;
+                result.exceptionCode = ins;
+                return false;
+            }
+            const unsigned bytes = chunk;
+            for (unsigned base = 0; base < width / 8U; base += bytes) {
+                for (unsigned i = 0; i < bytes; ++i) {
+                    const unsigned from = base + i;
+                    const unsigned to = base + (bytes - 1U - i);
+                    value |= ((source >> (from * 8U)) & 0xFFU) << (to * 8U);
+                }
+            }
+        } else if (operation == 4U) {
+            unsigned count = 0;
+            while (count < width && ((source >> (width - 1U - count)) & 1U) == 0U)
+                ++count;
+            value = count;
+        } else if (operation == 5U) {
+            const bool sign = ((source >> (width - 1U)) & 1U) != 0;
+            unsigned count = 0;
+            while (count < width - 1U) {
+                const bool bit = ((source >> (width - 2U - count)) & 1U) != 0;
+                if (bit != sign) break;
+                ++count;
+            }
+            value = count;
+        } else {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        if (rd != 31U) x[rd] = value & mask;
+        return true;
+    }
+
     // Test bit and branch (TBZ/TBNZ), including bit 32..63.
     if ((ins & 0x7E000000U) == 0x36000000U) {
         const unsigned bit = (((ins >> 31) & 1U) << 5) | ((ins >> 19) & 0x1FU);
