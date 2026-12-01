@@ -228,6 +228,103 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // ADD/SUB extended register and flag-setting variants. The extension
+    // is applied before the optional left shift, matching the architectural
+    // W/X register and stack-pointer rules.
+    if ((ins & 0x1F200000U) == 0x0B200000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool subtract = ((ins >> 30) & 1U) != 0;
+        const bool setFlags = ((ins >> 29) & 1U) != 0;
+        const unsigned option = (ins >> 13) & 7U;
+        const unsigned amount = (ins >> 10) & 7U;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        if (amount > 4U || (!is64 && option != 0U && option != 1U &&
+                            option != 2U && option != 4U && option != 5U &&
+                            option != 6U)) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const uint64_t raw = rm == 31 ? 0 : x[rm];
+        uint64_t right = 0;
+        switch (option) {
+        case 0: right = static_cast<uint8_t>(raw); break; // UXTB
+        case 1: right = static_cast<uint16_t>(raw); break; // UXTH
+        case 2: right = static_cast<uint32_t>(raw); break; // UXTW
+        case 3: right = raw; break; // UXTX
+        case 4: right = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int8_t>(raw))); break;
+        case 5: right = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int16_t>(raw))); break;
+        case 6: right = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(raw))); break;
+        case 7: right = raw; break; // SXTX
+        }
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        right = (right << amount) & mask;
+        const uint64_t left = (rn == 31 ? sp : x[rn]) & mask;
+        const uint64_t value = (subtract ? left - right : left + right) & mask;
+        if (setFlags) {
+            const unsigned signBit = is64 ? 63U : 31U;
+            n = ((value >> signBit) & 1U) != 0;
+            z = value == 0;
+            if (subtract) {
+                c = left >= right;
+                v = (((left ^ right) & (left ^ value)) >> signBit & 1U) != 0;
+            } else {
+                c = value < left;
+                v = ((~(left ^ right) & (left ^ value)) >> signBit & 1U) != 0;
+            }
+            if (rd != 31) x[rd] = value;
+        } else if (rd == 31) {
+            sp = value;
+        } else {
+            x[rd] = value;
+        }
+        return true;
+    }
+
+    // Add/subtract with carry: ADC, ADCS, SBC and SBCS.
+    if ((ins & 0x1FE0FC00U) == 0x1A000000U ||
+        (ins & 0x1FE0FC00U) == 0x1A000400U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool subtract = ((ins >> 10) & 1U) != 0;
+        const bool setFlags = ((ins >> 29) & 1U) != 0;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const unsigned width = is64 ? 64U : 32U;
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t left = (rn == 31 ? 0 : x[rn]) & mask;
+        const uint64_t right = (rm == 31 ? 0 : x[rm]) & mask;
+        const uint64_t carryIn = c ? 1U : 0U;
+        uint64_t value = 0;
+        bool carryOut = false;
+        bool overflow = false;
+        if (!subtract) {
+            const __uint128_t wide = static_cast<__uint128_t>(left) + right + carryIn;
+            value = static_cast<uint64_t>(wide) & mask;
+            carryOut = is64 ? (wide >> 64) != 0
+                            : (wide >> 32) != 0;
+            const uint64_t signMask = uint64_t{1} << (width - 1U);
+            overflow = ((~(left ^ right) & (left ^ value)) & signMask) != 0;
+        } else {
+            const uint64_t borrow = carryIn ? 0U : 1U;
+            const __uint128_t subtrahend = static_cast<__uint128_t>(right) + borrow;
+            value = (left - static_cast<uint64_t>(subtrahend)) & mask;
+            carryOut = static_cast<__uint128_t>(left) >= subtrahend;
+            const uint64_t signMask = uint64_t{1} << (width - 1U);
+            overflow = (((left ^ right) & (left ^ value)) & signMask) != 0;
+        }
+        if (rd != 31) x[rd] = value;
+        if (setFlags) {
+            n = ((value >> (width - 1U)) & 1U) != 0;
+            z = value == 0;
+            c = carryOut;
+            v = overflow;
+        }
+        return true;
+    }
+
     // Logical shifted-register: AND, ORR, EOR and ANDS.
     if ((ins & 0x1F000000U) == 0x0A000000U) {
         const bool is64 = (ins >> 31) != 0;
