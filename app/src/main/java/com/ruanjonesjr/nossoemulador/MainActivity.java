@@ -50,6 +50,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native String nativeRender();
     private static native String nativeLoadNso(byte[] data);
     private static native String nativeInspectNspFd(int fd, long size);
+    private static native String nativeInspectXciFd(int fd, long size);
     private static native void nativeStop();
 
     private int dp(float value) {
@@ -210,31 +211,30 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String lower = name.toLowerCase(Locale.ROOT);
         fileStatus.setText(name);
         final boolean isNsp = lower.endsWith(".nsp");
-        if (lower.endsWith(".xci")) {
-            status.setText("XCI selecionado. O leitor do cabeçalho e da partição secure ainda não está implementado; nenhum conteúdo foi executado.");
-            progress.setVisibility(View.GONE);
-            return;
-        }
-        if (!isNsp && !lower.endsWith(".nso")) {
+        final boolean isXci = lower.endsWith(".xci");
+        if (!isNsp && !isXci && !lower.endsWith(".nso")) {
             status.setText("Formato não suportado. Selecione um NSP para inventário de conteúdo ou um NSO para teste do carregador.");
             progress.setVisibility(View.GONE);
             return;
         }
 
         status.setText(isNsp
-                ? "Lendo pacote NSP… será feita a inspeção PFS0 e a listagem dos conteúdos, sem descriptografar nem iniciar o jogo."
+                ? "Inspecionando pacote NSP/PFS0…"
+                : isXci ? "Inspecionando cabeçalho XCI e partições HFS0…"
                 : "Lendo NSO… isso valida/carrega o executável; ainda não inicia um jogo.");
         progress.setIndeterminate(true);
         progress.setVisibility(View.VISIBLE);
         nativeExecutor.execute(() -> {
             String message;
             try {
-                if (isNsp) {
+                if (isNsp || isXci) {
                     try (ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r")) {
                         if (descriptor == null) throw new IllegalStateException("Não foi possível abrir o NSP.");
                         long fileSize = Os.fstat(descriptor.getFileDescriptor()).st_size;
                         if (fileSize < 16) throw new IllegalArgumentException("NSP vazio ou pequeno demais.");
-                        message = nativeInspectNspFd(descriptor.getFd(), fileSize);
+                        message = isNsp
+                                ? nativeInspectNspFd(descriptor.getFd(), fileSize)
+                                : nativeInspectXciFd(descriptor.getFd(), fileSize);
                     }
                 } else {
                     try (InputStream input = getContentResolver().openInputStream(uri);
