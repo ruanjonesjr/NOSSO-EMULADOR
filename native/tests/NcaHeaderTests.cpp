@@ -20,9 +20,9 @@ void put64(std::vector<uint8_t>& b, size_t o, uint64_t v) {
 std::vector<uint8_t> makeHeader() {
     std::vector<uint8_t> h(nosso::fs::NcaHeader::HeaderSize, 0);
     h[0x200]='N'; h[0x201]='C'; h[0x202]='A'; h[0x203]='3';
-    h[0x204]=3; h[0x205]=0; h[0x206]=0; h[0x207]=2;
+    h[0x204]=0; h[0x205]=0; h[0x206]=2; h[0x207]=2;
     put64(h,0x208,0x2000); put64(h,0x210,0x0100000000001000ULL);
-    put32(h,0x218,7); h[0x220]=2; h[0x221]=1;
+    put32(h,0x218,7); h[0x220]=1;
     put32(h,0x240,6); put32(h,0x244,12); // 0xC00..0x1800
     put32(h,0x250,12); put32(h,0x254,16); // 0x1800..0x2000
     return h;
