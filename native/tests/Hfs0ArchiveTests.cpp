@@ -1,0 +1,71 @@
+#include "Hfs0Archive.hpp"
+#include "MemoryByteSource.hpp"
+
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+void require(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        std::exit(1);
+    }
+}
+void put32(std::vector<uint8_t>& bytes, size_t offset, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) bytes[offset + i] = static_cast<uint8_t>(value >> (i * 8));
+}
+void put64(std::vector<uint8_t>& bytes, size_t offset, uint64_t value) {
+    for (unsigned i = 0; i < 8; ++i) bytes[offset + i] = static_cast<uint8_t>(value >> (i * 8));
+}
+std::vector<uint8_t> makeArchive() {
+    const std::string name = "secure";
+    const std::string payload = "abc";
+    const size_t dataOffset = 0x10 + 0x40 + name.size() + 1;
+    std::vector<uint8_t> bytes(dataOffset + payload.size(), 0);
+    bytes[0] = 'H'; bytes[1] = 'F'; bytes[2] = 'S'; bytes[3] = '0';
+    put32(bytes, 4, 1);
+    put32(bytes, 8, static_cast<uint32_t>(name.size() + 1));
+    put64(bytes, 0x10, 0);
+    put64(bytes, 0x18, payload.size());
+    put32(bytes, 0x20, 0);
+    put32(bytes, 0x24, static_cast<uint32_t>(payload.size()));
+    for (size_t i = 0; i < name.size(); ++i) bytes[0x50 + i] = static_cast<uint8_t>(name[i]);
+    for (size_t i = 0; i < payload.size(); ++i) bytes[dataOffset + i] = static_cast<uint8_t>(payload[i]);
+    return bytes;
+}
+void testValidArchive() {
+    nosso::fs::Hfs0Archive archive;
+    auto source = std::make_shared<nosso::fs::MemoryByteSource>(makeArchive());
+    require(archive.open(source), "open valid HFS0");
+    require(archive.entries().size() == 1, "HFS0 entry count");
+    const auto* entry = archive.find("secure");
+    require(entry != nullptr, "find HFS0 entry");
+    require(entry->hashedRegionSize == 3, "hashed region size");
+    std::vector<uint8_t> data;
+    require(archive.readFile(*entry, data), "read HFS0 entry");
+    require(data.size() == 3 && data[0] == 'a' && data[2] == 'c', "HFS0 payload");
+}
+void testRejectsInvalidArchive() {
+    auto bytes = makeArchive();
+    bytes[0] = 'X';
+    nosso::fs::Hfs0Archive badMagic;
+    require(!badMagic.open(std::make_shared<nosso::fs::MemoryByteSource>(bytes)),
+            "reject invalid HFS0 magic");
+
+    bytes = makeArchive();
+    put32(bytes, 0x24, 0xFFFFFFFFU);
+    nosso::fs::Hfs0Archive badHashRegion;
+    require(!badHashRegion.open(std::make_shared<nosso::fs::MemoryByteSource>(bytes)),
+            "reject hash region larger than file");
+}
+}
+int main() {
+    testValidArchive();
+    testRejectsInvalidArchive();
+    std::cout << "All HFS0 archive tests passed\n";
+    return 0;
+}
