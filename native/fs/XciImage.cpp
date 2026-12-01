@@ -21,7 +21,9 @@ public:
         if (!parent_ || (length != 0 && destination == nullptr) ||
             offset > length_ || length > length_ - offset ||
             offset_ > std::numeric_limits<uint64_t>::max() - offset) return false;
-        return parent_->read(offset_ + offset, destination, length);
+        const uint64_t absoluteOffset = offset_ + offset;
+        if (length > std::numeric_limits<uint64_t>::max() - absoluteOffset) return false;
+        return parent_->read(absoluteOffset, destination, length);
     }
 
 private:
