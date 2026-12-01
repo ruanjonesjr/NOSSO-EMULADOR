@@ -1,6 +1,6 @@
 name: Android APK
 
-# A compilação fica manual enquanto o núcleo do emulador está sendo desenvolvido.
+# Executa os testes nativos e compila o APK Android em cada atualização da branch principal.
 on:
   workflow_dispatch:
   push:
@@ -16,6 +16,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Build and run native tests
+        run: |
+          cmake -S . -B build-native -DBUILD_TESTING=ON
+          cmake --build build-native --parallel 2
+          ctest --test-dir build-native --output-on-failure
 
       - name: Set up Java
         uses: actions/setup-java@v5
