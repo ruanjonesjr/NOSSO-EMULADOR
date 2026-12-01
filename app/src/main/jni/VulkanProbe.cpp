@@ -21,6 +21,7 @@
 #include "../../../../native/fs/NsoLoader.hpp"
 #include "../../../../native/fs/Pfs0Archive.hpp"
 #include "../../../../native/fs/Hfs0Archive.hpp"
+#include "../../../../native/fs/XciImage.hpp"
 #include "../../../../native/fs/FileDescriptorByteSource.hpp"
 
 namespace {
@@ -722,42 +723,22 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeInspectXciFd(
         JNIEnv* env, jclass, jint fileDescriptor, jlong fileSize) {
     auto respond = [env](const std::string& message) { return env->NewStringUTF(message.c_str()); };
-    constexpr uint64_t partitionOffset = 0x10000;
-    if (fileDescriptor < 0 || fileSize < static_cast<jlong>(partitionOffset + 16))
-        return respond("ERRO: arquivo XCI pequeno demais ou descritor inválido.");
-
-    nosso::fs::FileDescriptorByteSource wholeFile(
+    if (fileDescriptor < 0 || fileSize < 0)
+        return respond("ERRO: descritor ou tamanho XCI inválido.");
+    auto source = std::make_shared<nosso::fs::FileDescriptorByteSource>(
             fileDescriptor, static_cast<uint64_t>(fileSize));
-    uint8_t cardMagic[4]{};
-    if (!wholeFile.read(0x100, cardMagic, sizeof(cardMagic)) ||
-        std::memcmp(cardMagic, "HEAD", sizeof(cardMagic)) != 0)
-        return respond("ERRO: cabeçalho XCI não contém a assinatura HEAD.");
-
-    auto rootSource = std::make_shared<nosso::fs::FileDescriptorByteSource>(
-            fileDescriptor, static_cast<uint64_t>(fileSize) - partitionOffset, partitionOffset);
-    nosso::fs::Hfs0Archive root;
-    if (!root.open(rootSource))
-        return respond("ERRO: partição raiz HFS0 não é válida.");
-
-    const auto* secure = root.find("secure");
-    if (secure == nullptr)
-        return respond("XCI reconhecido, mas a partição secure não foi encontrada.");
-
-    auto secureSource = std::make_shared<nosso::fs::FileDescriptorByteSource>(
-            fileDescriptor, secure->size, partitionOffset + secure->offset);
-    nosso::fs::Hfs0Archive securePartition;
-    if (!securePartition.open(secureSource))
-        return respond("XCI possui raiz HFS0, mas a partição secure não contém HFS0 válido.");
-
+    nosso::fs::XciImage image;
+    if (!image.open(source))
+        return respond("ERRO: cabeçalho HEAD, partição raiz HFS0 ou partição secure inválida.");
     size_t ncaCount = 0, otherCount = 0;
     uint64_t totalNcaBytes = 0;
     std::ostringstream out;
-    out << "XCI / HFS0 VALIDADO\n";
-    out << "Partições raiz: " << root.entries().size() << "\n";
-    for (const auto& partition : root.entries())
-        out << "- partição " << partition.name << " (" << partition.size << " bytes)\n";
-    out << "Arquivos na partição secure: " << securePartition.entries().size() << "\n";
-    for (const auto& entry : securePartition.entries()) {
+    out << "XCI / HFS0 VALIDADO\\n";
+    out << "Partições raiz: " << image.partitions().size() << "\\n";
+    for (const auto& partition : image.partitions())
+        out << "- partição " << partition.name << " (" << partition.size << " bytes)\\n";
+    out << "Arquivos na partição secure: " << image.secureEntries().size() << "\\n";
+    for (const auto& entry : image.secureEntries()) {
         std::string name = entry.name;
         std::transform(name.begin(), name.end(), name.begin(),
                 [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
@@ -767,12 +748,12 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeInspectXciFd(
         } else {
             ++otherCount;
         }
-        if (securePartition.entries().size() <= 64)
-            out << "- " << entry.name << " (" << entry.size << " bytes)\n";
+        if (image.secureEntries().size() <= 64)
+            out << "- " << entry.name << " (" << entry.size << " bytes)\\n";
     }
-    out << "NCA: " << ncaCount << " | outros: " << otherCount << "\n";
-    out << "Tamanho total de NCA: " << totalNcaBytes << " bytes\n";
-    out << "Inventário HFS0 apenas: hashes não verificados, NCA não descriptografado e jogo não executado.";
+    out << "NCA: " << ncaCount << " | outros: " << otherCount << "\\n";
+    out << "Tamanho total de NCA: " << totalNcaBytes << " bytes\\n";
+    out << "Inventário estrutural: hashes não verificados, NCA criptografado não aberto e jogo não executado.";
     return respond(out.str());
 }
 
