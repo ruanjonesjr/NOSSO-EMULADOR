@@ -47,6 +47,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native String nativeStart(Surface surface);
     private static native String nativeRender();
     private static native String nativeLoadNso(byte[] data);
+    private static native String nativeInspectNsp(byte[] data);
     private static native void nativeStop();
 
     private int dp(float value) {
@@ -206,18 +207,21 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String name = displayName(uri);
         String lower = name.toLowerCase(Locale.ROOT);
         fileStatus.setText(name);
-        if (lower.endsWith(".nsp") || lower.endsWith(".xci")) {
-            status.setText("Formato reconhecido. O carregador NSP/XCI e a inicialização do sistema ainda não estão implementados.");
+        final boolean isNsp = lower.endsWith(".nsp");
+        if (lower.endsWith(".xci")) {
+            status.setText("XCI selecionado. O leitor do cabeçalho e da partição secure ainda não está implementado; nenhum conteúdo foi executado.");
             progress.setVisibility(View.GONE);
             return;
         }
-        if (!lower.endsWith(".nso")) {
-            status.setText("Formato não suportado nesta versão. Selecione um NSO descompactado para o teste do carregador.");
+        if (!isNsp && !lower.endsWith(".nso")) {
+            status.setText("Formato não suportado. Selecione um NSP para inventário de conteúdo ou um NSO para teste do carregador.");
             progress.setVisibility(View.GONE);
             return;
         }
 
-        status.setText("Lendo NSO… isso apenas valida/carrega o executável; ainda não inicia um jogo.");
+        status.setText(isNsp
+                ? "Lendo pacote NSP… será feita a inspeção PFS0 e a listagem dos conteúdos, sem descriptografar nem iniciar o jogo."
+                : "Lendo NSO… isso valida/carrega o executável; ainda não inicia um jogo.");
         progress.setIndeterminate(true);
         progress.setVisibility(View.VISIBLE);
         nativeExecutor.execute(() -> {
@@ -237,9 +241,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     runOnUiThread(() -> status.setText(String.format(Locale.ROOT,
                             "Lendo NSO… %.1f MiB", bytes / 1048576.0)));
                 }
-                message = nativeLoadNso(output.toByteArray());
+                message = isNsp ? nativeInspectNsp(output.toByteArray()) : nativeLoadNso(output.toByteArray());
             } catch (Exception error) {
-                message = "Falha ao abrir NSO: " + error.getMessage();
+                message = "Falha ao abrir arquivo: " + error.getMessage();
             }
             final String result = message;
             runOnUiThread(() -> {
