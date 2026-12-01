@@ -25,6 +25,19 @@ if(BUILD_TESTING)
     target_include_directories(nosso_nso_tests PRIVATE native/fs)
     target_compile_options(nosso_nso_tests PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME nosso_nso_tests COMMAND nosso_nso_tests)
+    add_executable(nosso_nso_loader_tests
+        native/tests/NsoLoaderTests.cpp
+        native/fs/NsoImage.cpp
+        native/fs/NsoLoader.cpp
+        native/fs/Lz4Block.cpp
+        native/fs/MemoryByteSource.cpp
+        native/core/GuestMemory.cpp
+        native/hle/KernelProcess.cpp
+        native/hle/HandleTable.cpp
+    )
+    target_include_directories(nosso_nso_loader_tests PRIVATE native/fs native/core native/hle)
+    target_compile_options(nosso_nso_loader_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME nosso_nso_loader_tests COMMAND nosso_nso_loader_tests)
     add_executable(nosso_xci_tests native/tests/XciImageTests.cpp native/fs/XciImage.cpp native/fs/Hfs0Archive.cpp native/fs/MemoryByteSource.cpp)
     target_include_directories(nosso_xci_tests PRIVATE native/fs)
     target_compile_options(nosso_xci_tests PRIVATE -Wall -Wextra -Wpedantic)
