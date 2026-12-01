@@ -38,6 +38,11 @@ void valid() {
     std::vector<uint8_t> data;
     require(a.readFile(*e,data),"read NCA entry");
     require(data.size()==4 && data[0]=='N' && data[3]=='!',"NCA payload bytes");
+    auto view = a.openFileSource(*e);
+    require(view && view->size() == 4, "create bounded NCA byte source");
+    uint8_t part[2]{};
+    require(view->read(1, part, 2) && part[0] == 'C' && part[1] == 'A', "read NCA byte source");
+    require(!view->read(3, part, 2), "reject read past NCA boundary");
 }
 void invalid() {
     auto b=fixture(); b[0]='X';
