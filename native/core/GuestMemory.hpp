@@ -34,6 +34,7 @@ public:
     bool read(uint64_t address, void* destination, size_t size) const;
     bool write(uint64_t address, const void* source, size_t size);
     bool fetch32(uint64_t address, uint32_t& instruction) const;
+    bool isMapped(uint64_t address, size_t size, MemoryPermission permission) const;
     uint64_t mappedBytes() const noexcept;
 
 private:
