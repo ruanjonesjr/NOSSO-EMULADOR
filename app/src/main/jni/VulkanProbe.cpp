@@ -13,6 +13,7 @@
 #include <atomic>
 #include <thread>
 #include <chrono>
+#include <cctype>
 #include "../../../../native/core/EmulatorCore.hpp"
 #include "../../../../native/fs/MemoryByteSource.hpp"
 #include "../../../../native/fs/NsoImage.hpp"
