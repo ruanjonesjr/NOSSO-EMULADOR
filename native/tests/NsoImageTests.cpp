@@ -19,7 +19,7 @@ void writeU32(std::vector<uint8_t>& bytes, size_t offset, uint32_t value) {
         bytes[offset + i] = static_cast<uint8_t>(value >> (i * 8));
 }
 std::vector<uint8_t> makeNso() {
-    std::vector<uint8_t> bytes(0x104, 0);
+    std::vector<uint8_t> bytes(0x106, 0);
     bytes[0] = 'N'; bytes[1] = 'S'; bytes[2] = 'O'; bytes[3] = '0';
     writeU32(bytes, 0x10, 0x100); // text file offset
     writeU32(bytes, 0x14, 0);     // text memory offset
@@ -56,7 +56,7 @@ void testRejectsFileOverlap() {
 }
 void testRejectsMemoryOverlap() {
     auto bytes = makeNso();
-    writeU32(bytes, 0x20, 0x102);
+    writeU32(bytes, 0x20, 0x104);
     writeU32(bytes, 0x24, 2);
     writeU32(bytes, 0x28, 4);
     writeU32(bytes, 0x64, 2);
