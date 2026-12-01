@@ -32,6 +32,7 @@ public:
     bool readMemory(uint64_t address, void* destination, size_t size) const;
     bool writeMemory(uint64_t address, const void* source, size_t size);
     bool fetchInstruction(uint64_t address, uint32_t& instruction) const;
+    bool validateThreadContext(uint64_t entryPoint, uint64_t stackPointer) const;
     // The callback runs while the process memory lock is held. It must use the
     // supplied GuestMemory directly and must not call back into this process.
     template <typename Operation>
