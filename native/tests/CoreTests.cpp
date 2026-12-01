@@ -178,6 +178,35 @@ void testOneSourceIntegerOperations() {
     require(cpu.x[7] == 55U, "CLS counts redundant sign bits excluding the sign bit");
 }
 
+void testConditionalSelectFamily() {
+    nosso::GuestMemory memory;
+    require(memory.map(0xB000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map conditional-select code");
+    const std::array<uint32_t, 4> code{{
+        0x9A810002U, // CSEL X2, X0, X1, EQ
+        0x9A810403U, // CSINC X3, X0, X1, EQ
+        0xDA810004U, // CSINV X4, X0, X1, EQ
+        0xDA810405U  // CSNEG X5, X0, X1, EQ
+    }};
+    require(memory.write(0xB000, code.data(), sizeof(code)), "write conditional-select code");
+    require(memory.protect(0xB000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect conditional-select code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0xB000);
+    cpu.x[0] = 0x22U;
+    cpu.x[1] = 0x10U;
+    cpu.z = false; // EQ fails, so each instruction selects its transformed second operand.
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "conditional-select slice completes");
+    require(cpu.x[2] == 0x10U, "CSEL chooses second operand");
+    require(cpu.x[3] == 0x11U, "CSINC increments second operand");
+    require(cpu.x[4] == ~uint64_t{0x10U}, "CSINV inverts second operand");
+    require(cpu.x[5] == uint64_t{0} - 0x10U, "CSNEG negates second operand");
+    require(cpu.z == false, "conditional select preserves flags");
+}
+
 void testRegisterOffsetLoad() {
     nosso::GuestMemory memory;
     require(memory.map(0x5000, nosso::GuestMemory::PageSize,
@@ -231,6 +260,7 @@ int main() {
     testVariableShifts();
     testOneSourceIntegerOperations();
     testRegisterOffsetLoad();
+    testConditionalSelectFamily();
     std::cout << "All native core tests passed\n";
     return 0;
 }
