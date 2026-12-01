@@ -19,7 +19,6 @@ struct NcaHeader {
     static constexpr size_t HeaderSize = 0xC00;
     static constexpr uint64_t MediaUnitSize = 0x200;
 
-    uint8_t formatVersion{0};
     uint8_t distributionType{0};
     uint8_t contentType{0};
     uint8_t cryptoType{0};
