@@ -246,6 +246,56 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Integer multiply-add/subtract: MADD/MSUB (32- and 64-bit).
+    if ((ins & 0x1F000000U) == 0x1B000000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool subtract = ((ins >> 15) & 1U) != 0;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t ra = static_cast<uint8_t>((ins >> 10) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t left = (rn == 31 ? 0 : x[rn]) & mask;
+        const uint64_t right = (rm == 31 ? 0 : x[rm]) & mask;
+        const uint64_t addend = (ra == 31 ? 0 : x[ra]) & mask;
+        const uint64_t product = (left * right) & mask;
+        const uint64_t value = (subtract ? product - addend : product + addend) & mask;
+        if (rd != 31) x[rd] = value;
+        return true;
+    }
+
+    // Integer division: UDIV and SDIV. Division by zero returns zero as
+    // specified by AArch64; signed overflow returns the dividend.
+    if ((ins & 0x7FE0FC00U) == 0x1AC00800U ||
+        (ins & 0x7FE0FC00U) == 0x1AC00C00U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool isSigned = (ins & 0x400U) != 0;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t dividend = (rn == 31 ? 0 : x[rn]) & mask;
+        const uint64_t divisor = (rm == 31 ? 0 : x[rm]) & mask;
+        uint64_t value = 0;
+        if (divisor != 0) {
+            if (!isSigned) {
+                value = dividend / divisor;
+            } else if (is64) {
+                const int64_t a = static_cast<int64_t>(dividend);
+                const int64_t b = static_cast<int64_t>(divisor);
+                value = (a == INT64_MIN && b == -1)
+                    ? dividend : static_cast<uint64_t>(a / b);
+            } else {
+                const int32_t a = static_cast<int32_t>(dividend);
+                const int32_t b = static_cast<int32_t>(divisor);
+                value = (a == INT32_MIN && b == -1)
+                    ? dividend : static_cast<uint32_t>(a / b);
+            }
+        }
+        if (rd != 31) x[rd] = value & mask;
+        return true;
+    }
+
     // Test bit and branch (TBZ/TBNZ), including bit 32..63.
     if ((ins & 0x7E000000U) == 0x36000000U) {
         const unsigned bit = (((ins >> 31) & 1U) << 5) | ((ins >> 19) & 0x1FU);
