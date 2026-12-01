@@ -150,6 +150,34 @@ void testVariableShifts() {
     require(cpu.x[5] == 0x3800000000000000ULL, "RORV rotates right by register amount");
 }
 
+void testOneSourceIntegerOperations() {
+    nosso::GuestMemory memory;
+    require(memory.map(0xA000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map one-source code");
+    const std::array<uint32_t, 6> code{{
+        0xDAC00002U, // RBIT X2, X0
+        0xDAC00403U, // REV16 X3, X0
+        0xDAC00804U, // REV32 X4, X0
+        0xDAC00C05U, // REV X5, X0
+        0xDAC01006U, // CLZ X6, X0
+        0xDAC01407U  // CLS X7, X0
+    }};
+    require(memory.write(0xA000, code.data(), sizeof(code)), "write one-source code");
+    require(memory.protect(0xA000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect one-source code");
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0xA000);
+    cpu.x[0] = 0x00000000000000F0ULL;
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted, "one-source slice completes");
+    require(cpu.x[2] == 0x0F00000000000000ULL, "RBIT reverses all bits");
+    require(cpu.x[3] == 0x00000000000000F0ULL, "REV16 reverses bytes within halfwords");
+    require(cpu.x[4] == 0x000000F000000000ULL, "REV32 reverses bytes within words");
+    require(cpu.x[5] == 0xF000000000000000ULL, "REV reverses all bytes");
+    require(cpu.x[6] == 56U, "CLZ counts leading zeroes");
+    require(cpu.x[7] == 7U, "CLS counts redundant sign bits");
+}
+
 void testRegisterOffsetLoad() {
     nosso::GuestMemory memory;
     require(memory.map(0x5000, nosso::GuestMemory::PageSize,
@@ -201,6 +229,7 @@ int main() {
     testLogicalImmediate();
     testLogicalShiftedInvertedAliases();
     testVariableShifts();
+    testOneSourceIntegerOperations();
     testRegisterOffsetLoad();
     std::cout << "All native core tests passed\n";
     return 0;
