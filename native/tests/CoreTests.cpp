@@ -75,6 +75,28 @@ void testBitfieldAndMultiplyDivide() {
     require(cpu.x[4] == 7, "UDIV result");
 }
 
+void testRegisterOffsetLoad() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x5000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map register-offset code");
+    require(memory.map(0x6000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map register-offset data");
+    const uint32_t instruction = 0xF8627820U; // LDR X0, [X1, X2, LSL #3]
+    const uint64_t expected = 0x1122334455667788ULL;
+    require(memory.write(0x5000, &instruction, sizeof(instruction)), "write register-offset code");
+    require(memory.write(0x6008, &expected, sizeof(expected)), "write register-offset data");
+    require(memory.protect(0x5000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect register-offset code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x5000);
+    cpu.x[1] = 0x6000;
+    cpu.x[2] = 1;
+    const auto run = cpu.run(memory, 1);
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted, "register-offset load completes");
+    require(cpu.x[0] == expected, "register-offset LDR result");
+}
+
 void testLiteralLoad() {
     nosso::GuestMemory memory;
     require(memory.map(0x3000, nosso::GuestMemory::PageSize,
@@ -101,6 +123,7 @@ int main() {
     testIntegerExecution();
     testBitfieldAndMultiplyDivide();
     testLiteralLoad();
+    testRegisterOffsetLoad();
     std::cout << "All native core tests passed\n";
     return 0;
 }
