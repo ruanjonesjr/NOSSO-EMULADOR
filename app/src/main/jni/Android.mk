@@ -18,6 +18,7 @@ LOCAL_SRC_FILES := \
     ../../../../native/hle/SvcDispatcher.cpp \
     ../../../../native/fs/MemoryByteSource.cpp \
     ../../../../native/fs/Pfs0Archive.cpp \
+    ../../../../native/fs/Hfs0Archive.cpp \
     ../../../../native/fs/Lz4Block.cpp \
     ../../../../native/fs/NsoImage.cpp \
     ../../../../native/fs/NsoLoader.cpp
