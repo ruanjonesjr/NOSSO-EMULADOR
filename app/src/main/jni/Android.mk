@@ -23,6 +23,9 @@ LOCAL_SRC_FILES := \
     ../../../../native/fs/NsoLoader.cpp
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../../../native/core $(LOCAL_PATH)/../../../../native/hle $(LOCAL_PATH)/../../../../native/gpu $(LOCAL_PATH)/../../../../native/fs
 LOCAL_CPP_FEATURES := rtti exceptions
-LOCAL_CPPFLAGS := -std=c++17 -Wall -Wextra -Werror -DVK_USE_PLATFORM_ANDROID_KHR
+# Vulkan structs commonly use { VK_STRUCTURE_TYPE_* } and zero-initialize
+# the remaining fields by design. Keep -Werror, but don't promote this
+# specific aggregate-initializer warning to an error.
+LOCAL_CPPFLAGS := -std=c++17 -Wall -Wextra -Werror -Wno-error=missing-field-initializers -DVK_USE_PLATFORM_ANDROID_KHR
 LOCAL_LDLIBS := -lvulkan -landroid -llog
 include $(BUILD_SHARED_LIBRARY)
