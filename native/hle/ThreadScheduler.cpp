@@ -128,4 +128,12 @@ size_t ThreadScheduler::threadCount() const noexcept {
     return threads_.size();
 }
 
+size_t ThreadScheduler::liveThreadCount() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    size_t count = 0;
+    for (const auto& entry : threads_)
+        if (entry.second->state() != GuestThreadState::Terminated) ++count;
+    return count;
+}
+
 } // namespace nosso::hle
