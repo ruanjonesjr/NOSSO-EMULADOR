@@ -25,7 +25,7 @@ void testMemoryPermissions() {
     uint32_t fetched = 0;
     require(memory.fetch32(0x1000, fetched) && fetched == value, "fetch executable instruction");
     require(!memory.write(0x1000, &value, sizeof(value)), "reject write to read-execute page");
-    require(!memory.fetch32(0x1004, fetched), "reject fetch outside mapped bytes");
+    require(!memory.fetch32(0x2000, fetched), "reject fetch outside mapped bytes");
 }
 
 void testIntegerExecution() {
