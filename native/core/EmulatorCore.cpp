@@ -64,6 +64,8 @@ bool EmulatorCore::loadCode(uint64_t address, const void* bytes, size_t size) {
 
 bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     if (state_ != CoreState::Ready) return false;
+    const auto mainProcess = findProcess(mainProcessId_);
+    if (!mainProcess || !mainProcess->validateThreadContext(entryPoint, stackPointer)) return false;
     cpu_.reset(entryPoint, stackPointer);
     const auto thread = scheduler_.create(0, cpu_.saveContext(), mainProcessId_);
     if (!thread) return false;
@@ -76,7 +78,9 @@ bool EmulatorCore::start(uint64_t entryPoint, uint64_t stackPointer) noexcept {
 }
 
 uint64_t EmulatorCore::createGuestThread(uint64_t entryPoint, uint64_t stackPointer, int32_t priority, uint64_t processId) {
-    if (state_ != CoreState::Running || entryPoint == 0 || stackPointer == 0 || !findProcess(processId)) return 0;
+    if (state_ != CoreState::Running || entryPoint == 0 || stackPointer == 0) return 0;
+    const auto process = findProcess(processId);
+    if (!process || !process->validateThreadContext(entryPoint, stackPointer)) return 0;
     hle::GuestCpuContext context{};
     context.pc = entryPoint;
     context.sp = stackPointer;
