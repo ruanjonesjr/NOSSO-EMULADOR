@@ -548,10 +548,13 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
                     value |= ((source >> (byte * 8U)) & 0xFFU) << (target * 8U);
             }
         } else if (operation == 2U) {
-            value = is64
-                ? ((source & 0x00000000FFFFFFFFULL) << 32) |
-                  ((source & 0xFFFFFFFF00000000ULL) >> 32)
-                : __builtin_bswap32(static_cast<uint32_t>(source));
+            if (is64) {
+                const uint32_t low = __builtin_bswap32(static_cast<uint32_t>(source));
+                const uint32_t high = __builtin_bswap32(static_cast<uint32_t>(source >> 32));
+                value = uint64_t{low} | (uint64_t{high} << 32);
+            } else {
+                value = __builtin_bswap32(static_cast<uint32_t>(source));
+            }
         } else if (operation == 3U) {
             value = is64 ? __builtin_bswap64(source)
                          : __builtin_bswap32(static_cast<uint32_t>(source));
