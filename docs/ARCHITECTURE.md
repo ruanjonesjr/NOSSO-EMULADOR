@@ -6,7 +6,7 @@ O projeto está sendo implementado do zero, sem código-fonte de outros emulador
 A Activity apresenta a Surface Android e fornece seleção de arquivos por Storage Access Framework. As chamadas JNI são serializadas por um executor dedicado para evitar concorrência entre inicialização, renderização, carregamento e encerramento.
 
 ## Core e memória
-O core controla os estados Stopped, Ready, Running e Faulted. A memória convidada usa páginas de 4 KiB e permissões Read, Write e Execute. O carregador NSO mapeia cada segmento com permissões finais separadas, limpa BSS e reserva uma stack.
+O core controla os estados Stopped, Ready, Running e Faulted. A memória convidada usa páginas de 4 KiB e permissões Read, Write e Execute. O início de cada thread valida que o entry point é executável e que o endereço imediatamente abaixo do topo da stack é gravável. O carregador NSO mapeia cada segmento com permissões finais separadas, limpa BSS e reserva uma stack.
 
 ## CPU
 O interpretador AArch64 atual implementa um subconjunto de instruções inteiras: branches, comparações/testes de zero e bit, ADR/ADRP, MOVZ/MOVK, aritmética imediata e por registrador, operações lógicas, bitfield e aliases de deslocamento, multiplicação/acumulação, divisão, loads literais, acessos escalares e pares. Há um harness CMake/CTest para memória e algumas instruções. Não é uma implementação completa: faltam SIMD/FP, atomics/exclusives, exceções completas, system registers, operações privilegiadas, instruções de barreira e grande parte da ISA usada por aplicações reais. Os testes adicionados ainda não foram executados.
