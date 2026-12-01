@@ -1,0 +1,51 @@
+#include "Pfs0Archive.hpp"
+#include "MemoryByteSource.hpp"
+
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+void require(bool value, const char* message) {
+    if (!value) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
+}
+void put32(std::vector<uint8_t>& b, size_t o, uint32_t v) {
+    for (unsigned i=0;i<4;++i) b[o+i]=static_cast<uint8_t>(v>>(i*8));
+}
+void put64(std::vector<uint8_t>& b, size_t o, uint64_t v) {
+    for (unsigned i=0;i<8;++i) b[o+i]=static_cast<uint8_t>(v>>(i*8));
+}
+std::vector<uint8_t> fixture() {
+    const std::string name="00ab.nca", data="NCA!";
+    const size_t dataOffset=0x10+0x18+name.size()+1;
+    std::vector<uint8_t> b(dataOffset+data.size(),0);
+    b[0]='P'; b[1]='F'; b[2]='S'; b[3]='0';
+    put32(b,4,1); put32(b,8,static_cast<uint32_t>(name.size()+1));
+    put64(b,0x10,0); put64(b,0x18,data.size()); put32(b,0x20,0);
+    for(size_t i=0;i<name.size();++i)b[0x28+i]=static_cast<uint8_t>(name[i]);
+    for(size_t i=0;i<data.size();++i)b[dataOffset+i]=static_cast<uint8_t>(data[i]);
+    return b;
+}
+void valid() {
+    nosso::fs::Pfs0Archive a;
+    require(a.open(std::make_shared<nosso::fs::MemoryByteSource>(fixture())),"open PFS0");
+    require(a.entries().size()==1,"PFS0 entry count");
+    const auto* e=a.find("00ab.nca");
+    require(e!=nullptr,"find NCA entry");
+    std::vector<uint8_t> data;
+    require(a.readFile(*e,data),"read NCA entry");
+    require(data.size()==4 && data[0]=='N' && data[3]=='!',"NCA payload bytes");
+}
+void invalid() {
+    auto b=fixture(); b[0]='X';
+    nosso::fs::Pfs0Archive a;
+    require(!a.open(std::make_shared<nosso::fs::MemoryByteSource>(b)),"reject wrong PFS0 magic");
+    b=fixture(); put64(b,0x18,UINT64_MAX);
+    nosso::fs::Pfs0Archive bounds;
+    require(!bounds.open(std::make_shared<nosso::fs::MemoryByteSource>(b)),"reject out-of-range PFS0 entry");
+}
+}
+int main(){valid();invalid();std::cout<<"All PFS0 archive tests passed\n";return 0;}
