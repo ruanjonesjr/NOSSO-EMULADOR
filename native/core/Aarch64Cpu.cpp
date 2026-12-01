@@ -299,7 +299,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
     }
 
     // Integer multiply-add/subtract: MADD/MSUB (32- and 64-bit).
-    if ((ins & 0x1F000000U) == 0x1B000000U) {
+    if ((ins & 0x1F200000U) == 0x1B000000U) {
         const bool is64 = (ins >> 31) != 0;
         const bool subtract = ((ins >> 15) & 1U) != 0;
         const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
@@ -376,7 +376,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
                 static_cast<int64_t>(signExtend((ins >> 5) & 0x7FFFFU, 19) << 2));
         const uint8_t rt = static_cast<uint8_t>(ins & 31U);
         uint64_t value = 0;
-        const size_t width = opc == 0U ? 4U : 8U;
+        const size_t width = opc == 1U ? 8U : 4U;
         if (!memory.read(address, &value, width)) {
             result.reason = CpuStopReason::MemoryFault;
             result.exceptionCode = static_cast<uint32_t>(address);
