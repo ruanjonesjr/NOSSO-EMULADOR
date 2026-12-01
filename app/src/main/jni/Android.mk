@@ -7,6 +7,7 @@ LOCAL_SRC_FILES := \
     ../../../../native/core/GuestMemory.cpp \
     ../../../../native/core/Aarch64Cpu.cpp \
     ../../../../native/gpu/GpuCommandProcessor.cpp \
+    ../../../../native/gpu/GpuAddressSpace.cpp \
     ../../../../native/core/EmulatorCore.cpp \
     ../../../../native/hle/HandleTable.cpp \
     ../../../../native/hle/KernelSync.cpp \
