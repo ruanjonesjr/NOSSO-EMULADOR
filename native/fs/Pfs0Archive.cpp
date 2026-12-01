@@ -44,6 +44,9 @@ bool Pfs0Archive::open(std::shared_ptr<const ByteSource> source) {
 
     std::vector<Pfs0Entry> parsed;
     parsed.reserve(fileCount);
+    struct DataRange { uint64_t begin; uint64_t end; };
+    std::vector<DataRange> dataRanges;
+    dataRanges.reserve(fileCount);
     for (uint32_t i = 0; i < fileCount; ++i) {
         const uint8_t* item = rawEntries.data() + (uint64_t{i} * EntrySize);
         const uint64_t relativeOffset = readU64(item);
@@ -63,6 +66,14 @@ bool Pfs0Archive::open(std::shared_ptr<const ByteSource> source) {
         entry.name.assign(nameStart, nameLength);
         entry.offset = dataOffset + relativeOffset;
         entry.size = fileSize;
+        if (fileSize != 0) {
+            const DataRange range{relativeOffset, relativeOffset + fileSize};
+            for (const DataRange& previous : dataRanges) {
+                if (range.begin < previous.end && previous.begin < range.end)
+                    return false;
+            }
+            dataRanges.push_back(range);
+        }
         parsed.push_back(std::move(entry));
     }
 
