@@ -44,6 +44,26 @@ void valid() {
     require(view->read(1, part, 2) && part[0] == 'C' && part[1] == 'A', "read NCA byte source");
     require(!view->read(3, part, 2), "reject read past NCA boundary");
 }
+void overlappingPayloads() {
+    const std::string first = "a.nca", second = "b.nca";
+    const uint32_t stringsSize = static_cast<uint32_t>(first.size() + second.size() + 2);
+    const size_t dataOffset = 0x10 + 2 * 0x18 + stringsSize;
+    std::vector<uint8_t> bytes(dataOffset + 8, 0);
+    bytes[0] = 'P'; bytes[1] = 'F'; bytes[2] = 'S'; bytes[3] = '0';
+    put32(bytes, 4, 2); put32(bytes, 8, stringsSize);
+    // The second entry begins two bytes into the first entry's four-byte data.
+    put64(bytes, 0x10, 0); put64(bytes, 0x18, 4); put32(bytes, 0x20, 0);
+    put64(bytes, 0x28, 2); put64(bytes, 0x30, 4);
+    put32(bytes, 0x38, static_cast<uint32_t>(first.size() + 1));
+    size_t cursor = 0x40;
+    for (char ch : first) bytes[cursor++] = static_cast<uint8_t>(ch);
+    bytes[cursor++] = 0;
+    for (char ch : second) bytes[cursor++] = static_cast<uint8_t>(ch);
+    bytes[cursor] = 0;
+    nosso::fs::Pfs0Archive archive;
+    require(!archive.open(std::make_shared<nosso::fs::MemoryByteSource>(std::move(bytes))),
+            "reject overlapping PFS0 payload ranges");
+}
 void invalid() {
     auto b=fixture(); b[0]='X';
     nosso::fs::Pfs0Archive a;
@@ -53,4 +73,4 @@ void invalid() {
     require(!bounds.open(std::make_shared<nosso::fs::MemoryByteSource>(b)),"reject out-of-range PFS0 entry");
 }
 }
-int main(){valid();invalid();std::cout<<"All PFS0 archive tests passed\n";return 0;}
+int main(){valid();invalid();overlappingPayloads();std::cout<<"All PFS0 archive tests passed\n";return 0;}
