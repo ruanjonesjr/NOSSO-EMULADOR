@@ -165,6 +165,7 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
     auto active = scheduler_.find(activeThreadId_);
     if (!active || active->state() != hle::GuestThreadState::Running) {
         if (!switchToNextThread()) {
+            if (scheduler_.liveThreadCount() == 0) state_ = CoreState::Ready;
             CpuRunResult idle{};
             idle.reason = CpuStopReason::BudgetExhausted;
             return idle;
