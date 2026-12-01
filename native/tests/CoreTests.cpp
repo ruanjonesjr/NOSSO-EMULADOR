@@ -175,7 +175,7 @@ void testOneSourceIntegerOperations() {
     require(cpu.x[4] == 0x00000000F0000000ULL, "REV32 reverses bytes within words");
     require(cpu.x[5] == 0xF000000000000000ULL, "REV reverses all bytes");
     require(cpu.x[6] == 56U, "CLZ counts leading zeroes");
-    require(cpu.x[7] == 56U, "CLS counts redundant sign bits");
+    require(cpu.x[7] == 55U, "CLS counts redundant sign bits excluding the sign bit");
 }
 
 void testRegisterOffsetLoad() {
