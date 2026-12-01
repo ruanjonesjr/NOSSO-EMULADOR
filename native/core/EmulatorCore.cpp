@@ -1,5 +1,6 @@
 #include "EmulatorCore.hpp"
 
+#include <chrono>
 #include <utility>
 
 namespace nosso {
@@ -10,6 +11,33 @@ bool EmulatorCore::initialize() {
     auto mainProcess = std::make_shared<hle::KernelProcess>(mainProcessId_);
     if (!mainProcess->start()) return false;
     processes_.emplace(mainProcessId_, std::move(mainProcess));
+    svcDispatcher_.clear();
+
+    // Small, explicitly supported Horizon-compatible SVC subset.
+    if (!svcDispatcher_.registerHandler(0x10U, [](hle::SvcContext& context) {
+            context.x[0] = 0; // Single emulated CPU core for now.
+            return hle::SvcResult::Handled;
+        }) ||
+        !svcDispatcher_.registerHandler(0x1EU, [](hle::SvcContext& context) {
+            const auto now = std::chrono::steady_clock::now().time_since_epoch();
+            const auto nanoseconds =
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
+            context.x[0] = static_cast<uint64_t>(nanoseconds) * 192U / 10000U;
+            return hle::SvcResult::Handled;
+        }) ||
+        !svcDispatcher_.registerHandler(0x0BU, [this](hle::SvcContext& context) {
+            if (context.x[0] != 0) return hle::SvcResult::NotImplemented;
+            return yieldGuestThread() ? hle::SvcResult::Handled : hle::SvcResult::InvalidCall;
+        }) ||
+        !svcDispatcher_.registerHandler(0x0AU, [this](hle::SvcContext&) {
+            return activeThreadId_ != 0 && terminateGuestThread(activeThreadId_)
+                    ? hle::SvcResult::Handled : hle::SvcResult::InvalidCall;
+        })) {
+        svcDispatcher_.clear();
+        processes_.clear();
+        return false;
+    }
+
     state_ = CoreState::Ready;
     return true;
 }
@@ -171,16 +199,27 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
         context.c = cpu_.c;
         context.v = cpu_.v;
         const auto svcResult = svcDispatcher_.dispatch(result.exceptionCode, context);
-        cpu_.x = context.x;
-        cpu_.pc = context.pc;
-        cpu_.sp = context.sp;
-        cpu_.n = context.n;
-        cpu_.z = context.z;
-        cpu_.c = context.c;
-        cpu_.v = context.v;
-        active->context() = cpu_.saveContext();
-        state_ = svcResult == hle::SvcResult::Handled ? CoreState::Running : CoreState::Faulted;
-        if (svcResult != hle::SvcResult::Handled) result.reason = CpuStopReason::InvalidInstruction;
+        // A yielding/terminating SVC may already have switched the CPU to a
+        // different guest thread. Never overwrite that new context.
+        if (activeThreadId_ == active->id() &&
+            active->state() == hle::GuestThreadState::Running) {
+            cpu_.x = context.x;
+            cpu_.pc = context.pc;
+            cpu_.sp = context.sp;
+            cpu_.n = context.n;
+            cpu_.z = context.z;
+            cpu_.c = context.c;
+            cpu_.v = context.v;
+            active->context() = cpu_.saveContext();
+        } else {
+            active->context() = hle::GuestCpuContext{
+                context.x, context.pc, context.sp, context.n, context.z, context.c, context.v
+            };
+        }
+        if (svcResult != hle::SvcResult::Handled) {
+            state_ = CoreState::Faulted;
+            result.reason = CpuStopReason::InvalidInstruction;
+        }
     } else if (result.reason == CpuStopReason::BudgetExhausted) {
         if (scheduler_.yield(activeThreadId_)) {
             activeThreadId_ = 0;
