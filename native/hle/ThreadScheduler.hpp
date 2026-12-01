@@ -57,6 +57,7 @@ public:
     bool terminate(uint64_t id);
     void reset() noexcept;
     size_t threadCount() const noexcept;
+    size_t liveThreadCount() const noexcept;
 
 private:
     mutable std::mutex mutex_;
