@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <atomic>
 #include <thread>
+#include <chrono>
 #include "../../../../native/core/EmulatorCore.hpp"
 #include "../../../../native/fs/MemoryByteSource.hpp"
 #include "../../../../native/fs/NsoImage.hpp"
@@ -59,12 +60,9 @@ bool startGuestExecution() {
         guestExecutionThread = std::thread([] {
             while (guestExecutionRunning.load(std::memory_order_acquire)) {
                 const auto result = guestCore.runSlice(20000);
-                if (guestCore.activeThreadId() == 0) {
-                    guestExecutionRunning.store(false, std::memory_order_release);
-                    break;
-                }
                 if (guestCore.state() == nosso::CoreState::Faulted ||
-                    guestCore.state() == nosso::CoreState::Stopped) {
+                    guestCore.state() == nosso::CoreState::Stopped ||
+                    guestCore.state() == nosso::CoreState::Ready) {
                     guestExecutionRunning.store(false, std::memory_order_release);
                     break;
                 }
@@ -73,7 +71,10 @@ bool startGuestExecution() {
                     guestExecutionRunning.store(false, std::memory_order_release);
                     break;
                 }
-                std::this_thread::yield();
+                if (result.instructions == 0)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                else
+                    std::this_thread::yield();
             }
         });
     } catch (...) {
