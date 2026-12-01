@@ -59,6 +59,10 @@ bool startGuestExecution() {
         guestExecutionThread = std::thread([] {
             while (guestExecutionRunning.load(std::memory_order_acquire)) {
                 const auto result = guestCore.runSlice(20000);
+                if (guestCore.activeThreadId() == 0) {
+                    guestExecutionRunning.store(false, std::memory_order_release);
+                    break;
+                }
                 if (guestCore.state() == nosso::CoreState::Faulted ||
                     guestCore.state() == nosso::CoreState::Stopped) {
                     guestExecutionRunning.store(false, std::memory_order_release);
