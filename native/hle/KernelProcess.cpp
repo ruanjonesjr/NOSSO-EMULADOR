@@ -58,6 +58,14 @@ bool KernelProcess::fetchInstruction(uint64_t address, uint32_t& instruction) co
     return state_ == ProcessState::Running && memory_.fetch32(address, instruction);
 }
 
+bool KernelProcess::validateThreadContext(uint64_t entryPoint, uint64_t stackPointer) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_ != ProcessState::Running || stackPointer == 0) return false;
+    uint32_t instruction = 0;
+    return memory_.fetch32(entryPoint, instruction) &&
+           memory_.isMapped(stackPointer - 1U, 1U, nosso::MemoryPermission::Write);
+}
+
 uint64_t KernelProcess::mappedBytes() const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     return memory_.mappedBytes();
