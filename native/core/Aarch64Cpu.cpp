@@ -246,6 +246,94 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Test bit and branch (TBZ/TBNZ), including bit 32..63.
+    if ((ins & 0x7E000000U) == 0x36000000U) {
+        const unsigned bit = (((ins >> 31) & 1U) << 5) | ((ins >> 19) & 0x1FU);
+        const bool nonzero = ((ins >> 24) & 1U) != 0;
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint64_t value = rt == 31 ? 0 : x[rt];
+        const bool set = ((value >> bit) & 1U) != 0;
+        if (set == nonzero) {
+            const int64_t offset = static_cast<int64_t>(
+                    signExtend((ins >> 5) & 0x3FFFU, 14) << 2);
+            pc = static_cast<uint64_t>(static_cast<int64_t>(instructionPc) + offset);
+        }
+        return true;
+    }
+
+    // Scalar integer LDR literal and LDRSW literal (PC-relative).
+    if ((ins & 0x3B000000U) == 0x18000000U && (ins & 0x04000000U) == 0) {
+        const unsigned opc = (ins >> 30) & 3U;
+        if (opc == 3U) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const uint64_t address = static_cast<uint64_t>(
+                static_cast<int64_t>(instructionPc) +
+                static_cast<int64_t>(signExtend((ins >> 5) & 0x7FFFFU, 19) << 2));
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        uint64_t value = 0;
+        const size_t width = opc == 0U ? 4U : 8U;
+        if (!memory.read(address, &value, width)) {
+            result.reason = CpuStopReason::MemoryFault;
+            result.exceptionCode = static_cast<uint32_t>(address);
+            return false;
+        }
+        if (opc == 2U) value = static_cast<uint64_t>(static_cast<int64_t>(
+                static_cast<int32_t>(static_cast<uint32_t>(value))));
+        else if (opc == 0U) value = static_cast<uint32_t>(value);
+        if (rt != 31) x[rt] = value;
+        return true;
+    }
+
+    // Unscaled and pre/post-indexed integer loads/stores (LDUR/STUR, LDTR/STTR
+    // encodings excluded). This covers byte, halfword, word and doubleword.
+    if ((ins & 0x3B200000U) == 0x38000000U) {
+        const unsigned sizeLog2 = (ins >> 30) & 3U;
+        const unsigned width = 1U << sizeLog2;
+        const unsigned mode = (ins >> 10) & 3U;
+        const unsigned opc = (ins >> 22) & 3U;
+        if (mode == 2U || (opc == 2U && width == 8U) ||
+            (opc == 3U && width >= 4U)) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const bool load = opc != 0U;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint64_t base = rn == 31 ? sp : x[rn];
+        const int64_t offset = static_cast<int64_t>(signExtend((ins >> 12) & 0x1FFU, 9));
+        const uint64_t address = mode == 1U ? base :
+                static_cast<uint64_t>(static_cast<int64_t>(base) + offset);
+        uint64_t value = rt == 31 ? 0 : x[rt];
+        if (load) {
+            if (!memory.read(address, &value, width)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+            if (opc == 2U || opc == 3U) {
+                value = signExtend(value, width * 8U);
+                if (opc == 3U) value = static_cast<uint32_t>(value);
+            } else if (width == 4U) {
+                value = static_cast<uint32_t>(value);
+            }
+            if (rt != 31) x[rt] = value;
+        } else if (!memory.write(address, &value, width)) {
+            result.reason = CpuStopReason::MemoryFault;
+            result.exceptionCode = static_cast<uint32_t>(address);
+            return false;
+        }
+        if (mode == 1U || mode == 3U) {
+            const uint64_t updated = static_cast<uint64_t>(static_cast<int64_t>(base) + offset);
+            if (rn == 31) sp = updated;
+            else x[rn] = updated;
+        }
+        return true;
+    }
+
     // Unsigned-immediate LDR/STR, including signed narrow loads.
     if ((ins & 0x3B000000U) == 0x39000000U) {
         const unsigned sizeLog2 = (ins >> 30) & 3U;
