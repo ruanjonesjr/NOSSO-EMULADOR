@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.16)
+project(NossoEmuladorNative LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(nosso_cpu_core STATIC
+    native/core/GuestMemory.cpp
+    native/core/Aarch64Cpu.cpp
+)
+target_include_directories(nosso_cpu_core PUBLIC native/core)
+target_compile_options(nosso_cpu_core PRIVATE -Wall -Wextra -Wpedantic)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(nosso_native_tests native/tests/CoreTests.cpp)
+    target_link_libraries(nosso_native_tests PRIVATE nosso_cpu_core)
+    target_compile_options(nosso_native_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME nosso_native_tests COMMAND nosso_native_tests)
+endif()
