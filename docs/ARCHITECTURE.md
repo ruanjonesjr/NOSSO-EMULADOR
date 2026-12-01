@@ -3,7 +3,7 @@
 O projeto está sendo implementado do zero, sem código-fonte de outros emuladores.
 
 ## Android host
-A Activity apresenta a Surface Android e fornece seleção de arquivos por Storage Access Framework. As chamadas JNI são serializadas por um executor dedicado para evitar concorrência entre inicialização, renderização, carregamento e encerramento.
+A Activity apresenta a Surface Android e fornece seleção de arquivos por Storage Access Framework. Após carregar um NSO, uma thread nativa executa fatias da CPU e é encerrada/joinada antes do core ser destruído. As chamadas JNI são serializadas por um executor dedicado para evitar concorrência entre inicialização, renderização, carregamento e encerramento.
 
 ## Core e memória
 O core controla os estados Stopped, Ready, Running e Faulted. A memória convidada usa páginas de 4 KiB e permissões Read, Write e Execute. O início de cada thread valida que o entry point é executável e que o endereço imediatamente abaixo do topo da stack é gravável. O carregador NSO mapeia cada segmento com permissões finais separadas, limpa BSS e reserva uma stack.
