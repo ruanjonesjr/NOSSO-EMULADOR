@@ -59,6 +59,48 @@ bool NsoImage::open(std::shared_ptr<const ByteSource> source) {
     const uint32_t flags = readU32(header + 0x0C);
     if ((flags & ~0x7U) != 0) return false;
 
+    // Validate both file and guest-memory ranges before allocating or decoding
+    // segment payloads. Malformed NSO tables must not alias the header or one
+    // another, and 32-bit address arithmetic must not wrap.
+    struct SegmentRange { uint64_t begin; uint64_t end; };
+    std::array<SegmentRange, 3> fileRanges{};
+    std::array<SegmentRange, 3> memoryRanges{};
+    const size_t descriptorOffsets[] = {0x10, 0x20, 0x30};
+    const size_t compressedSizeOffsets[] = {0x60, 0x64, 0x68};
+    for (size_t i = 0; i < 3; ++i) {
+        uint8_t descriptor[12]{};
+        uint8_t storedBytes[4]{};
+        if (!source->read(descriptorOffsets[i], descriptor, sizeof(descriptor)) ||
+            !source->read(compressedSizeOffsets[i], storedBytes, sizeof(storedBytes)))
+            return false;
+        const uint64_t fileOffset = readU32(descriptor);
+        const uint64_t memoryOffset = readU32(descriptor + 4);
+        const uint64_t memorySize = readU32(descriptor + 8);
+        const uint64_t storedSize = readU32(storedBytes);
+        if (memorySize > MaximumSegmentSize || storedSize > MaximumSegmentSize)
+            return false;
+        if (memorySize == 0) {
+            if (storedSize != 0) return false;
+            continue;
+        }
+        if (storedSize == 0 || fileOffset < HeaderSize ||
+            fileOffset > source->size() || storedSize > source->size() - fileOffset ||
+            memoryOffset > UINT32_MAX - memorySize)
+            return false;
+        fileRanges[i] = {fileOffset, fileOffset + storedSize};
+        memoryRanges[i] = {memoryOffset, memoryOffset + memorySize};
+    }
+    for (size_t i = 0; i < 3; ++i) {
+        if (fileRanges[i].begin == fileRanges[i].end) continue;
+        for (size_t j = i + 1; j < 3; ++j) {
+            if (fileRanges[j].begin == fileRanges[j].end) continue;
+            if (fileRanges[i].begin < fileRanges[j].end &&
+                fileRanges[j].begin < fileRanges[i].end) return false;
+            if (memoryRanges[i].begin < memoryRanges[j].end &&
+                memoryRanges[j].begin < memoryRanges[i].end) return false;
+        }
+    }
+
     NsoSegment text, rodata, data;
     if (!loadSegment(*source, flags, FlagTextCompressed, 0x10, 0x60, text) ||
         !loadSegment(*source, flags, FlagRodataCompressed, 0x20, 0x64, rodata) ||
