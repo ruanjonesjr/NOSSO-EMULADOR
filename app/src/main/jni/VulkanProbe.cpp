@@ -642,7 +642,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
     out << "Base: 0x" << loaded.imageBase << "\n";
     out << "Imagem + BSS: 0x" << loaded.imageSize << "\n";
     out << "Stack: 0x" << loaded.stackPointer << "\n";
-    out << "CPU pronta; loader ainda nao resolve relocations, imports ou servicos do sistema.";
+    out << "Thread nativa da CPU iniciada; NSO ainda depende de relocations, imports e servicos do sistema.";
     const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
 }
