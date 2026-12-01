@@ -24,6 +24,7 @@ public:
     const std::vector<Hfs0Entry>& entries() const noexcept { return entries_; }
     const Hfs0Entry* find(const std::string& name) const noexcept;
     bool readFile(const Hfs0Entry& entry, std::vector<uint8_t>& output) const;
+    std::shared_ptr<const ByteSource> openFileSource(const Hfs0Entry& entry) const;
 
 private:
     std::shared_ptr<const ByteSource> source_;
