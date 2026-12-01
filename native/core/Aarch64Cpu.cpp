@@ -120,16 +120,24 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
-    // MOVZ / MOVK
-    if ((ins & 0x7F800000U) == 0x52800000U || (ins & 0x7F800000U) == 0x72800000U) {
-        const bool keep = (ins & 0x7F800000U) == 0x72800000U;
+    // MOVN / MOVZ / MOVK (move wide immediate).
+    const uint32_t moveWideOpcode = ins & 0x7F800000U;
+    if (moveWideOpcode == 0x12800000U || moveWideOpcode == 0x52800000U ||
+        moveWideOpcode == 0x72800000U) {
+        const bool keep = moveWideOpcode == 0x72800000U;
+        const bool invert = moveWideOpcode == 0x12800000U;
         const bool is64 = (ins >> 31) != 0;
         const unsigned shift = ((ins >> 21) & 3U) * 16U;
-        if (!is64 && shift >= 32) { result.reason = CpuStopReason::InvalidInstruction; result.exceptionCode = ins; return false; }
+        if (!is64 && shift >= 32) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
         const uint8_t rd = static_cast<uint8_t>(ins & 31U);
-        const uint64_t mask = uint64_t{0xFFFF} << shift;
+        const uint64_t fieldMask = uint64_t{0xFFFF} << shift;
         const uint64_t immediate = uint64_t{(ins >> 5) & 0xFFFFU} << shift;
-        uint64_t value = keep && rd != 31 ? (x[rd] & ~mask) | immediate : immediate;
+        uint64_t value = keep && rd != 31 ? (x[rd] & ~fieldMask) | immediate
+                : (invert ? ~immediate : immediate);
         if (!is64) value = static_cast<uint32_t>(value);
         if (rd != 31) x[rd] = value;
         return true;
@@ -401,7 +409,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
     }
 
     // Integer multiply-add/subtract: MADD/MSUB (32- and 64-bit).
-    if ((ins & 0x1F200000U) == 0x1B000000U) {
+    if ((ins & 0x1F800000U) == 0x1B000000U) {
         const bool is64 = (ins >> 31) != 0;
         const bool subtract = ((ins >> 15) & 1U) != 0;
         const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
