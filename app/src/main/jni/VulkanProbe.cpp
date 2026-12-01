@@ -52,25 +52,31 @@ void stopGuestExecution() {
     }
 }
 
-void startGuestExecution() {
+bool startGuestExecution() {
     stopGuestExecution();
     guestExecutionRunning.store(true, std::memory_order_release);
-    guestExecutionThread = std::thread([] {
-        while (guestExecutionRunning.load(std::memory_order_acquire)) {
-            const auto result = guestCore.runSlice(20000);
-            if (guestCore.state() == nosso::CoreState::Faulted ||
-                guestCore.state() == nosso::CoreState::Stopped) {
-                guestExecutionRunning.store(false, std::memory_order_release);
-                break;
+    try {
+        guestExecutionThread = std::thread([] {
+            while (guestExecutionRunning.load(std::memory_order_acquire)) {
+                const auto result = guestCore.runSlice(20000);
+                if (guestCore.state() == nosso::CoreState::Faulted ||
+                    guestCore.state() == nosso::CoreState::Stopped) {
+                    guestExecutionRunning.store(false, std::memory_order_release);
+                    break;
+                }
+                if (result.reason != nosso::CpuStopReason::BudgetExhausted &&
+                    result.reason != nosso::CpuStopReason::SupervisorCall) {
+                    guestExecutionRunning.store(false, std::memory_order_release);
+                    break;
+                }
+                std::this_thread::yield();
             }
-            if (result.reason != nosso::CpuStopReason::BudgetExhausted &&
-                result.reason != nosso::CpuStopReason::SupervisorCall) {
-                guestExecutionRunning.store(false, std::memory_order_release);
-                break;
-            }
-            std::this_thread::yield();
-        }
-    });
+        });
+    } catch (...) {
+        guestExecutionRunning.store(false, std::memory_order_release);
+        return false;
+    }
+    return true;
 }
 
 std::string errorText(const char* operation, VkResult result) {
@@ -634,7 +640,11 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
         return env->NewStringUTF(message.c_str());
     }
 
-    startGuestExecution();
+    if (!startGuestExecution()) {
+        guestCore.shutdown();
+        const std::string message = "ERRO: nao foi possivel iniciar a thread de execucao da CPU.";
+        return env->NewStringUTF(message.c_str());
+    }
 
     std::ostringstream out;
     out << "NSO_CARREGADO (nao significa jogo executavel)\n";
