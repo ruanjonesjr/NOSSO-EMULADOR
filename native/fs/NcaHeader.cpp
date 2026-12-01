@@ -23,15 +23,14 @@ bool NcaHeader::parseDecrypted(const ByteSource& nca,
         std::memcmp(header + 0x200, "NCA3", 4) != 0) return false;
 
     NcaHeader parsed{};
-    parsed.formatVersion = header[0x204];
-    parsed.distributionType = header[0x205];
-    parsed.contentType = header[0x206];
-    parsed.cryptoType = header[0x207];
-    parsed.keyGeneration = header[0x220];
+    parsed.distributionType = header[0x204];
+    parsed.contentType = header[0x205];
+    parsed.cryptoType = header[0x206];
+    parsed.keyGeneration = header[0x207];
     parsed.contentSize = readU64(header + 0x208);
     parsed.titleId = readU64(header + 0x210);
     parsed.contentIndex = readU32(header + 0x218);
-    parsed.keyAreaKeyIndex = header[0x221];
+    parsed.keyAreaKeyIndex = header[0x220];
 
     if (parsed.contentSize < HeaderSize || parsed.contentSize > nca.size()) return false;
 
