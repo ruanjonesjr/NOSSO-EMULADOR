@@ -1,0 +1,105 @@
+#include "Aarch64Cpu.hpp"
+#include "GuestMemory.hpp"
+
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+
+namespace {
+void require(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        std::exit(1);
+    }
+}
+
+void testMemoryPermissions() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x1000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map writable page");
+    const uint32_t value = 0x12345678U;
+    require(memory.write(0x1000, &value, sizeof(value)), "write writable page");
+    require(memory.protect(0x1000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect code page");
+    uint32_t fetched = 0;
+    require(memory.fetch32(0x1000, fetched) && fetched == value, "fetch executable instruction");
+    require(!memory.write(0x1000, &value, sizeof(value)), "reject write to read-execute page");
+    require(!memory.fetch32(0x1004, fetched), "reject fetch outside mapped bytes");
+}
+
+void testIntegerExecution() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x1000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map code page");
+    const std::array<uint32_t, 4> code{{
+        0xD28000A0U, // MOVZ X0, #5
+        0x91000C01U, // ADD X1, X0, #3
+        0xD503201FU, // NOP
+        0xD503201FU  // NOP
+    }};
+    require(memory.write(0x1000, code.data(), sizeof(code)), "write arithmetic code");
+    require(memory.protect(0x1000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect arithmetic code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x1000);
+    const auto run = cpu.run(memory, 3);
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted, "arithmetic slice completes");
+    require(cpu.x[0] == 5 && cpu.x[1] == 8, "MOVZ and ADD results");
+    require(run.instructions == 3, "instruction accounting");
+}
+
+void testBitfieldAndMultiplyDivide() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x2000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map bitfield code");
+    const std::array<uint32_t, 3> code{{
+        0xD341FC22U, // LSR X2, X1, #1 (UBFM alias)
+        0x9B010803U, // MADD X3, X0, X1, X2
+        0x9AC10864U  // UDIV X4, X3, X1
+    }};
+    require(memory.write(0x2000, code.data(), sizeof(code)), "write bitfield code");
+    require(memory.protect(0x2000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect bitfield code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x2000);
+    cpu.x[0] = 7;
+    cpu.x[1] = 16;
+    const auto run = cpu.run(memory, 3);
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted, "bitfield/multiply/divide slice completes");
+    require(cpu.x[2] == 8, "LSR alias result");
+    require(cpu.x[3] == 120, "MADD result");
+    require(cpu.x[4] == 7, "UDIV result");
+}
+
+void testLiteralLoad() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x3000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map literal code");
+    const std::array<uint32_t, 3> code{{
+        0x18000045U, // LDR W5, literal at PC + 8
+        0xD503201FU,
+        0xA1B2C3D4U
+    }};
+    require(memory.write(0x3000, code.data(), sizeof(code)), "write literal code");
+    require(memory.protect(0x3000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect literal code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x3000);
+    const auto run = cpu.run(memory, 1);
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted, "literal load completes");
+    require(cpu.x[5] == 0xA1B2C3D4U, "LDR literal result");
+}
+}
+
+int main() {
+    testMemoryPermissions();
+    testIntegerExecution();
+    testBitfieldAndMultiplyDivide();
+    testLiteralLoad();
+    std::cout << "All native core tests passed\n";
+    return 0;
+}
