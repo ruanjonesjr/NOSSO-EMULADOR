@@ -349,6 +349,57 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // One-source integer operations: RBIT, REV16/32/64, CLZ and CLS.
+    if ((ins & 0x5FFFFC00U) == 0x5AC00000U ||
+        (ins & 0x5FFFFC00U) == 0x5AC00400U ||
+        (ins & 0x5FFFFC00U) == 0x5AC00800U ||
+        (ins & 0x5FFFFC00U) == 0x5AC00C00U ||
+        (ins & 0x5FFFFC00U) == 0x5AC01000U ||
+        (ins & 0x5FFFFC00U) == 0x5AC01400U) {
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned operation = (ins >> 10) & 0x3FU;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const unsigned width = is64 ? 64U : 32U;
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t source = (rn == 31 ? 0 : x[rn]) & mask;
+        uint64_t value = 0;
+        if (operation == 0U) {
+            for (unsigned bit = 0; bit < width; ++bit)
+                value |= ((source >> bit) & 1U) << (width - 1U - bit);
+        } else if (operation == 1U) {
+            for (unsigned byte = 0; byte < width / 8U; ++byte) {
+                const unsigned target = byte ^ 1U;
+                if (target < width / 8U)
+                    value |= ((source >> (byte * 8U)) & 0xFFU) << (target * 8U);
+            }
+        } else if (operation == 2U) {
+            value = is64
+                ? ((source & 0x00000000FFFFFFFFULL) << 32) |
+                  ((source & 0xFFFFFFFF00000000ULL) >> 32)
+                : __builtin_bswap32(static_cast<uint32_t>(source));
+        } else if (operation == 3U) {
+            value = is64 ? __builtin_bswap64(source)
+                         : __builtin_bswap32(static_cast<uint32_t>(source));
+        } else if (operation == 4U) {
+            value = source == 0 ? width :
+                (is64 ? static_cast<unsigned>(__builtin_clzll(source))
+                      : static_cast<unsigned>(__builtin_clz(static_cast<uint32_t>(source))));
+        } else if (operation == 5U) {
+            const bool negative = ((source >> (width - 1U)) & 1U) != 0;
+            const uint64_t shifted = negative ? ~source : source;
+            value = shifted == 0 ? width - 1U :
+                (is64 ? static_cast<unsigned>(__builtin_clzll(shifted)) - 1U
+                      : static_cast<unsigned>(__builtin_clz(static_cast<uint32_t>(shifted))) - 1U);
+        } else {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        if (rd != 31) x[rd] = value & mask;
+        return true;
+    }
+
     // Integer multiply-add/subtract: MADD/MSUB (32- and 64-bit).
     if ((ins & 0x1F200000U) == 0x1B000000U) {
         const bool is64 = (ins >> 31) != 0;
