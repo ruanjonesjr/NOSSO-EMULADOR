@@ -168,6 +168,58 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Bitfield operations: SBFM, BFM and UBFM. These also implement the
+    // common ASR, LSL and LSR aliases emitted by AArch64 compilers.
+    if ((ins & 0x1F800000U) == 0x13000000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned width = is64 ? 64U : 32U;
+        const unsigned opc = (ins >> 29) & 3U;
+        const unsigned n = (ins >> 22) & 1U;
+        const unsigned immr = (ins >> 16) & 0x3FU;
+        const unsigned imms = (ins >> 10) & 0x3FU;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const unsigned selector = (n << 6) | ((~imms) & 0x3FU);
+        if (opc == 3U || n != (is64 ? 1U : 0U) || selector == 0U) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        unsigned len = 0;
+        for (unsigned value = selector; value >>= 1U;) ++len;
+        if (len < 1U || len > 6U || (1U << len) != width) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const unsigned levels = width - 1U;
+        const unsigned s = imms & levels;
+        const unsigned r = immr & levels;
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t source = (rn == 31 ? 0 : x[rn]) & mask;
+        const uint64_t destination = (rd == 31 ? 0 : x[rd]) & mask;
+        const uint64_t elementMask = s == 63U ? UINT64_MAX : ((uint64_t{1} << (s + 1U)) - 1U);
+        const uint64_t rotated = r == 0U ? source :
+                ((source >> r) | (source << (width - r))) & mask;
+        const uint64_t writeMask = r == 0U ? elementMask :
+                ((elementMask >> r) | (elementMask << (width - r))) & mask;
+        const unsigned diff = (s - r) & levels;
+        const uint64_t topMask = diff == 63U ? UINT64_MAX :
+                ((uint64_t{1} << (diff + 1U)) - 1U);
+        const uint64_t bottom = rotated & writeMask;
+        uint64_t value = 0;
+        if (opc == 2U) {
+            value = bottom & topMask;
+        } else if (opc == 0U) {
+            const bool sign = ((bottom >> s) & 1U) != 0;
+            value = (sign ? (~topMask & mask) : 0U) | (bottom & topMask);
+        } else {
+            value = (destination & ~topMask) | (bottom & topMask);
+        }
+        if (rd != 31) x[rd] = value & mask;
+        return true;
+    }
+
     // Logical shifted-register: AND, ORR, EOR and ANDS.
     if ((ins & 0x1F000000U) == 0x0A000000U) {
         const bool is64 = (ins >> 31) != 0;
