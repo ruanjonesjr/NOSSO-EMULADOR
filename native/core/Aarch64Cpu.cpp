@@ -284,10 +284,9 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
     }
 
     // Add/subtract with carry: ADC, ADCS, SBC and SBCS.
-    if ((ins & 0x1FE0FC00U) == 0x1A000000U ||
-        (ins & 0x1FE0FC00U) == 0x1A000400U) {
+    if ((ins & 0x1FE0FC00U) == 0x1A000000U) {
         const bool is64 = (ins >> 31) != 0;
-        const bool subtract = ((ins >> 10) & 1U) != 0;
+        const bool subtract = ((ins >> 30) & 1U) != 0;
         const bool setFlags = ((ins >> 29) & 1U) != 0;
         const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
