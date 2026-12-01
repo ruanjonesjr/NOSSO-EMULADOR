@@ -11,6 +11,8 @@
 #include <vector>
 #include <memory>
 #include <cstdint>
+#include <atomic>
+#include <thread>
 #include "../../../../native/core/EmulatorCore.hpp"
 #include "../../../../native/fs/MemoryByteSource.hpp"
 #include "../../../../native/fs/NsoImage.hpp"
@@ -39,6 +41,37 @@ std::vector<VkFramebuffer> framebuffers;
 std::vector<VkCommandBuffer> commandBuffers;
 std::string gpuName;
 nosso::EmulatorCore guestCore;
+std::atomic<bool> guestExecutionRunning{false};
+std::thread guestExecutionThread;
+
+void stopGuestExecution() {
+    guestExecutionRunning.store(false, std::memory_order_release);
+    if (guestExecutionThread.joinable() &&
+        guestExecutionThread.get_id() != std::this_thread::get_id()) {
+        guestExecutionThread.join();
+    }
+}
+
+void startGuestExecution() {
+    stopGuestExecution();
+    guestExecutionRunning.store(true, std::memory_order_release);
+    guestExecutionThread = std::thread([] {
+        while (guestExecutionRunning.load(std::memory_order_acquire)) {
+            const auto result = guestCore.runSlice(20000);
+            if (guestCore.state() == nosso::CoreState::Faulted ||
+                guestCore.state() == nosso::CoreState::Stopped) {
+                guestExecutionRunning.store(false, std::memory_order_release);
+                break;
+            }
+            if (result.reason != nosso::CpuStopReason::BudgetExhausted &&
+                result.reason != nosso::CpuStopReason::SupervisorCall) {
+                guestExecutionRunning.store(false, std::memory_order_release);
+                break;
+            }
+            std::this_thread::yield();
+        }
+    });
+}
 
 std::string errorText(const char* operation, VkResult result) {
     std::ostringstream out;
@@ -579,6 +612,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
         return env->NewStringUTF(message.c_str());
     }
 
+    stopGuestExecution();
     guestCore.shutdown();
     if (!guestCore.initialize()) {
         const std::string message = "ERRO: nao foi possivel inicializar o nucleo convidado.";
@@ -600,6 +634,8 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
         return env->NewStringUTF(message.c_str());
     }
 
+    startGuestExecution();
+
     std::ostringstream out;
     out << "NSO_CARREGADO (nao significa jogo executavel)\n";
     out << "Entrada: 0x" << std::hex << loaded.entryPoint << "\n";
@@ -613,5 +649,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStop(JNIEnv*, jclass) {
+    stopGuestExecution();
+    guestCore.shutdown();
     destroyBackend();
 }
