@@ -107,6 +107,10 @@ bool GuestMemory::fetch32(uint64_t address, uint32_t& instruction) const {
     return true;
 }
 
+bool GuestMemory::isMapped(uint64_t address, size_t size, MemoryPermission permission) const {
+    return checkRange(address, size, permission);
+}
+
 uint64_t GuestMemory::mappedBytes() const noexcept {
     return static_cast<uint64_t>(pages_.size()) * PageSize;
 }
