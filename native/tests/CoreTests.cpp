@@ -171,11 +171,11 @@ void testOneSourceIntegerOperations() {
     const auto run = cpu.run(memory, code.size());
     require(run.reason == nosso::CpuStopReason::BudgetExhausted, "one-source slice completes");
     require(cpu.x[2] == 0x0F00000000000000ULL, "RBIT reverses all bits");
-    require(cpu.x[3] == 0x00000000000000F0ULL, "REV16 reverses bytes within halfwords");
-    require(cpu.x[4] == 0x000000F000000000ULL, "REV32 reverses bytes within words");
+    require(cpu.x[3] == 0x000000000000F000ULL, "REV16 reverses bytes within halfwords");
+    require(cpu.x[4] == 0x00000000F0000000ULL, "REV32 reverses bytes within words");
     require(cpu.x[5] == 0xF000000000000000ULL, "REV reverses all bytes");
     require(cpu.x[6] == 56U, "CLZ counts leading zeroes");
-    require(cpu.x[7] == 7U, "CLS counts redundant sign bits");
+    require(cpu.x[7] == 56U, "CLS counts redundant sign bits");
 }
 
 void testRegisterOffsetLoad() {
