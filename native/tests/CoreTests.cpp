@@ -35,7 +35,7 @@ void testIntegerExecution() {
     const std::array<uint32_t, 4> code{{
         0xD28000A0U, // MOVZ X0, #5
         0x91000C01U, // ADD X1, X0, #3
-        0xD503201FU, // NOP
+        0x92800025U, // MOVN X5, #1
         0xD503201FU  // NOP
     }};
     require(memory.write(0x1000, code.data(), sizeof(code)), "write arithmetic code");
@@ -44,10 +44,11 @@ void testIntegerExecution() {
 
     nosso::Aarch64Cpu cpu;
     cpu.reset(0x1000);
-    const auto run = cpu.run(memory, 3);
+    const auto run = cpu.run(memory, 4);
     require(run.reason == nosso::CpuStopReason::BudgetExhausted, "arithmetic slice completes");
     require(cpu.x[0] == 5 && cpu.x[1] == 8, "MOVZ and ADD results");
-    require(run.instructions == 3, "instruction accounting");
+    require(cpu.x[5] == UINT64_MAX - 1U, "MOVN result");
+    require(run.instructions == 4, "instruction accounting");
 }
 
 void testBitfieldAndMultiplyDivide() {
