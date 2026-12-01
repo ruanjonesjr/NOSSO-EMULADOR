@@ -546,6 +546,55 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Register-offset integer loads/stores with UXTW, LSL, SXTW or SXTX.
+    if ((ins & 0x3B200C00U) == 0x38200800U && (ins & 0x04000000U) == 0) {
+        const unsigned sizeLog2 = (ins >> 30) & 3U;
+        const unsigned width = 1U << sizeLog2;
+        const unsigned opc = (ins >> 22) & 3U;
+        const unsigned option = (ins >> 13) & 7U;
+        const bool scaled = ((ins >> 12) & 1U) != 0;
+        if ((option != 2U && option != 3U && option != 6U && option != 7U) ||
+            (opc == 2U && width == 8U) || (opc == 3U && width >= 4U)) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint64_t base = rn == 31 ? sp : x[rn];
+        const uint64_t index = rm == 31 ? 0 : x[rm];
+        uint64_t offset = 0;
+        if (option == 2U) offset = static_cast<uint32_t>(index);
+        else if (option == 3U) offset = index;
+        else if (option == 6U) offset = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(index)));
+        else offset = index;
+        if (scaled) offset <<= sizeLog2;
+        const uint64_t address = base + offset;
+        uint64_t value = rt == 31 ? 0 : x[rt];
+        if (opc == 0U) {
+            if (!memory.write(address, &value, width)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+        } else {
+            if (!memory.read(address, &value, width)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+            if (opc == 2U || opc == 3U) {
+                value = signExtend(value, width * 8U);
+                if (opc == 3U) value = static_cast<uint32_t>(value);
+            } else if (width == 4U) {
+                value = static_cast<uint32_t>(value);
+            }
+            if (rt != 31) x[rt] = value;
+        }
+        return true;
+    }
+
     // Unsigned-immediate LDR/STR, including signed narrow loads.
     if ((ins & 0x3B000000U) == 0x39000000U) {
         const unsigned sizeLog2 = (ins >> 30) & 3U;
