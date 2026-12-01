@@ -1,4 +1,3 @@
-#define VK_USE_PLATFORM_ANDROID_KHR
 #include <jni.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
