@@ -10,6 +10,7 @@ Projeto independente de emulação para Android, com implementação própria em
 - Interpretador AArch64 parcial: branches condicionais e por registrador, CBZ/CBNZ, TBZ/TBNZ, ADR/ADRP, MOVN/MOVZ/MOVK, ADD/SUB, operações lógicas, bitfield (SBFM/BFM/UBFM e aliases LSL/LSR/ASR), MADD/MSUB, UDIV/SDIV, LDR literal, acessos unsigned/unscaled/register-offset e LDP/STP.
 - Estruturas iniciais HLE: objetos-base, tabela de handles, dispatcher SVC, sessões IPC internas e objetos de processo com espaços de memória/handles próprios. A CPU executa cada thread usando a memória do processo proprietário, e o loader NSO mapeia segmentos e stack no processo-alvo. É uma separação básica de endereços, ainda sem os mecanismos completos de memória compartilhada e ABI Horizon.
 - SVCs iniciais: GetCurrentProcessorNumber, GetSystemTick, SleepThread(0) e ExitThread; não representam a ABI completa do Horizon.\n- Leitores PFS0 e HFS0 com validação de limites, decoder LZ4 raw-block, parser de segmentos NSO e carregador NSO com mapeamento de páginas.
+- Parser estrutural NCA2/NCA3 para cabeçalho já descriptografado, com validação de tamanho, identidade do título, intervalos e sobreposição das quatro seções. O parser não descriptografa cabeçalhos NCA; essa etapa exige uma camada de chaves fornecidas legalmente pelo usuário.
 - Inventário estrutural de NSP/PFS0: lê a tabela de arquivos diretamente do descritor Android, sem copiar o pacote inteiro para a RAM, e classifica entradas NCA/TIK/CERT.
 - Parser XCI inicial: valida a assinatura HEAD, abre o HFS0 raiz na posição documentada e percorre a partição secure como HFS0 aninhado. Há testes automatizados com contêiner sintético.
 - Seletor Android reconhece NSP, XCI e NSO. A inspeção NSP/XCI lista conteúdo; não inicia jogo.
@@ -20,7 +21,7 @@ Este repositório **ainda não é um emulador funcional de Nintendo Switch e nã
 
 O backend Vulkan atual apenas apresenta um frame de cor sólida. Não há tradução de comandos gráficos do console para Vulkan, shaders, GPU virtual, gestão de memória gráfica ou sincronização gráfica do convidado.
 
-O inventário NSP/XCI apenas lê diretórios PFS0/HFS0 e lista arquivos. Os cabeçalhos NCA armazenados no pacote são criptografados; esta implementação não os descriptografa, não verifica os hashes HFS0, não interpreta metadados de título e não extrai um executável. O carregador NSO aceita apenas um NSO descompactado; ainda não resolve relocations/imports, não carrega o sistema operacional do console e não prepara os serviços necessários para iniciar um jogo.
+O inventário NSP/XCI apenas lê diretórios PFS0/HFS0 e lista arquivos. Os cabeçalhos NCA armazenados no pacote são criptografados; o parser novo valida somente um cabeçalho já descriptografado e ainda não existe uma camada de descriptografia. Também não verifica os hashes HFS0, não interpreta metadados de título e não extrai um executável. O carregador NSO aceita apenas um NSO descompactado; ainda não resolve relocations/imports, não carrega o sistema operacional do console e não prepara os serviços necessários para iniciar um jogo.
 
 O interpretador AArch64 cobre apenas um subconjunto de instruções. O kernel/HLE ainda não implementa os serviços reais do sistema. Áudio, controles de jogo, scheduler completo, sistema de arquivos montado e interface de biblioteca de jogos também não estão prontos.
 
