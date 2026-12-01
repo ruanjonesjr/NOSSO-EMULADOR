@@ -29,6 +29,12 @@ int main() {
     require(!source.read(source.size(), slice, 1), "reject offset at end with data");
     require(source.read(source.size(), nullptr, 0), "allow empty read at end");
 
+    nosso::fs::FileDescriptorByteSource subrange(::fileno(file), 4, 4);
+    char nested[4]{};
+    require(subrange.read(0, nested, sizeof(nested)), "read subrange");
+    require(std::memcmp(nested, "rand", 4) == 0, "subrange starts at base offset");
+    require(!subrange.read(3, nested, 2), "reject read beyond subrange");
+
     std::fclose(file);
     std::cout << "All file descriptor byte source tests passed\n";
     return 0;
