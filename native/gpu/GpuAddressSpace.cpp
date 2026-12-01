@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <new>
+#include <stdexcept>
+#include <utility>
 
 namespace nosso {
 namespace {
@@ -24,6 +27,7 @@ bool GpuAddressSpace::map(uint64_t address, uint64_t size,
     if (!validRange(address, size) || (address % PageSize) != 0 ||
         (size % PageSize) != 0 ||
         permission == GpuMemoryPermission::None ||
+        (static_cast<uint8_t>(permission) & static_cast<uint8_t>(~uint8_t{3})) != 0 ||
         size > static_cast<uint64_t>(std::numeric_limits<std::size_t>::max())) {
         return false;
     }
@@ -42,6 +46,8 @@ bool GpuAddressSpace::map(uint64_t address, uint64_t size,
         mapping.bytes.resize(static_cast<std::size_t>(size), 0);
         mappings_.emplace(address, std::move(mapping));
     } catch (const std::bad_alloc&) {
+        return false;
+    } catch (const std::length_error&) {
         return false;
     }
     return true;
@@ -134,6 +140,8 @@ bool GpuAddressSpace::readWords(uint64_t address,
     try {
         words.resize(wordCount);
     } catch (const std::bad_alloc&) {
+        return false;
+    } catch (const std::length_error&) {
         return false;
     }
     if (byteCount == 0) return true;
