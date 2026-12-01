@@ -23,7 +23,8 @@ LOCAL_SRC_FILES := \
     ../../../../native/fs/XciImage.cpp \
     ../../../../native/fs/Lz4Block.cpp \
     ../../../../native/fs/NsoImage.cpp \
-    ../../../../native/fs/NsoLoader.cpp
+    ../../../../native/fs/NsoLoader.cpp \
+    ../../../../native/fs/NcaHeader.cpp
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../../../native/core $(LOCAL_PATH)/../../../../native/hle $(LOCAL_PATH)/../../../../native/gpu $(LOCAL_PATH)/../../../../native/fs
 LOCAL_CPP_FEATURES := rtti exceptions
 # Vulkan structs commonly use { VK_STRUCTURE_TYPE_* } and zero-initialize
