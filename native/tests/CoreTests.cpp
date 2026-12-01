@@ -97,6 +97,32 @@ void testLogicalImmediate() {
     require(cpu.x[1] == 0x34U, "AND logical immediate result");
 }
 
+void testLogicalShiftedInvertedAliases() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x8000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map inverted-logical code");
+    const std::array<uint32_t, 3> code{{
+        0x8A210002U, // BIC X2, X0, X1
+        0xCA210003U, // EON X3, X0, X1
+        0xEA210004U  // BICS X4, X0, X1
+    }};
+    require(memory.write(0x8000, code.data(), sizeof(code)), "write inverted-logical code");
+    require(memory.protect(0x8000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect inverted-logical code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x8000);
+    cpu.x[0] = 0xF0F0U;
+    cpu.x[1] = 0x0FF0U;
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "inverted logical slice completes");
+    require(cpu.x[2] == 0xF000U, "BIC clears selected bits");
+    require(cpu.x[3] == ((~(cpu.x[0] ^ cpu.x[1]))), "EON complements XOR");
+    require(cpu.x[4] == 0xF000U, "BICS writes AND-NOT result");
+    require(cpu.z == false && cpu.n == false, "BICS updates N and Z flags");
+}
+
 void testRegisterOffsetLoad() {
     nosso::GuestMemory memory;
     require(memory.map(0x5000, nosso::GuestMemory::PageSize,
@@ -146,6 +172,7 @@ int main() {
     testBitfieldAndMultiplyDivide();
     testLiteralLoad();
     testLogicalImmediate();
+    testLogicalShiftedInvertedAliases();
     testRegisterOffsetLoad();
     std::cout << "All native core tests passed\n";
     return 0;
