@@ -6,6 +6,7 @@ LOCAL_SRC_FILES := \
     VulkanProbe.cpp \
     ../../../../native/core/GuestMemory.cpp \
     ../../../../native/core/Aarch64Cpu.cpp \
+    ../../../../native/gpu/GpuCommandProcessor.cpp \
     ../../../../native/core/EmulatorCore.cpp \
     ../../../../native/hle/HandleTable.cpp \
     ../../../../native/hle/KernelSync.cpp \
@@ -18,7 +19,7 @@ LOCAL_SRC_FILES := \
     ../../../../native/fs/Lz4Block.cpp \
     ../../../../native/fs/NsoImage.cpp \
     ../../../../native/fs/NsoLoader.cpp
-LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../../../native/core $(LOCAL_PATH)/../../../../native/hle $(LOCAL_PATH)/../../../../native/fs
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/../../../../native/core $(LOCAL_PATH)/../../../../native/hle $(LOCAL_PATH)/../../../../native/gpu $(LOCAL_PATH)/../../../../native/fs
 LOCAL_CPP_FEATURES := rtti exceptions
 LOCAL_CPPFLAGS := -std=c++17 -Wall -Wextra -Werror -DVK_USE_PLATFORM_ANDROID_KHR
 LOCAL_LDLIBS := -lvulkan -landroid -llog
