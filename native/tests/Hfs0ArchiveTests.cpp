@@ -54,6 +54,31 @@ void testValidArchive() {
     require(view->read(1, &middle, 1) && middle == 'b', "read HFS0 byte source");
     require(!view->read(3, &middle, 1), "reject read past HFS0 boundary");
 }
+
+std::vector<uint8_t> makeOverlappingArchive() {
+    const size_t dataOffset = 0x10 + 2 * 0x40 + 4;
+    std::vector<uint8_t> bytes(dataOffset + 8, 0);
+    bytes[0] = 'H'; bytes[1] = 'F'; bytes[2] = 'S'; bytes[3] = '0';
+    put32(bytes, 4, 2);
+    put32(bytes, 8, 4);
+    put64(bytes, 0x10, 0);
+    put64(bytes, 0x18, 4);
+    put32(bytes, 0x20, 0);
+    put32(bytes, 0x24, 4);
+    put64(bytes, 0x50, 2);
+    put64(bytes, 0x58, 4);
+    put32(bytes, 0x60, 2);
+    put32(bytes, 0x64, 4);
+    bytes[0x90] = 'a'; bytes[0x91] = 0;
+    bytes[0x92] = 'b'; bytes[0x93] = 0;
+    return bytes;
+}
+void testRejectsOverlappingPayloads() {
+    nosso::fs::Hfs0Archive archive;
+    auto source = std::make_shared<nosso::fs::MemoryByteSource>(makeOverlappingArchive());
+    require(!archive.open(source), "reject overlapping HFS0 payload ranges");
+}
+
 void testRejectsInvalidArchive() {
     auto bytes = makeArchive();
     bytes[0] = 'X';
@@ -71,6 +96,7 @@ void testRejectsInvalidArchive() {
 int main() {
     testValidArchive();
     testRejectsInvalidArchive();
+    testRejectsOverlappingPayloads();
     std::cout << "All HFS0 archive tests passed\n";
     return 0;
 }
