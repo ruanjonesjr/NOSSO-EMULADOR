@@ -944,6 +944,32 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Conditional select family: CSEL, CSINC, CSINV and CSNEG.
+    // These instructions are common in compiler-generated control flow and
+    // preserve NZCV; the false arm applies the operation encoded by op/op2.
+    if ((ins & 0x1FE00C00U) == 0x1A800000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool invert = ((ins >> 30) & 1U) != 0;
+        const unsigned operation = (ins >> 10) & 3U;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t condition = static_cast<uint8_t>((ins >> 12) & 15U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t left = (rn == 31U ? 0U : x[rn]) & mask;
+        const uint64_t right = (rm == 31U ? 0U : x[rm]) & mask;
+        uint64_t value = left;
+        if (!conditionPassed(condition)) {
+            if (invert) {
+                value = operation == 0U ? ~right : (uint64_t{0} - right);
+            } else {
+                value = operation == 0U ? right : (right + 1U);
+            }
+        }
+        if (rd != 31U) x[rd] = value & mask;
+        return true;
+    }
+
     // RET (Xn), default X30
     if ((ins & 0xFFFFFC1FU) == 0xD65F0000U) {
         const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
