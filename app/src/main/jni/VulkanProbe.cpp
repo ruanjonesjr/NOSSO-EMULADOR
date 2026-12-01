@@ -17,6 +17,7 @@
 #include "../../../../native/fs/MemoryByteSource.hpp"
 #include "../../../../native/fs/NsoImage.hpp"
 #include "../../../../native/fs/NsoLoader.hpp"
+#include "../../../../native/fs/Pfs0Archive.hpp"
 
 namespace {
 VkInstance instance = VK_NULL_HANDLE;
@@ -670,6 +671,57 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
     out << "Thread nativa da CPU iniciada; NSO ainda depende de relocations, imports e servicos do sistema.";
     const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
+}
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeInspectNsp(
+        JNIEnv* env, jclass, jbyteArray javaData) {
+    auto respond = [env](const std::string& message) {
+        return env->NewStringUTF(message.c_str());
+    };
+    if (javaData == nullptr) return respond("ERRO: pacote NSP vazio.");
+    const jsize length = env->GetArrayLength(javaData);
+    if (length < 16 || static_cast<uint64_t>(length) > 512ULL * 1024ULL * 1024ULL)
+        return respond("ERRO: tamanho NSP inválido ou acima de 512 MiB.");
+    std::vector<uint8_t> bytes(static_cast<size_t>(length));
+    env->GetByteArrayRegion(javaData, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return respond("ERRO: não foi possível copiar o pacote NSP.");
+    }
+    auto source = std::make_shared<nosso::fs::MemoryByteSource>(std::move(bytes));
+    nosso::fs::Pfs0Archive package;
+    if (!package.open(source))
+        return respond("ERRO: pacote não possui estrutura PFS0 válida ou contém entradas fora dos limites.");
+
+    size_t ncaCount = 0, ticketCount = 0, certCount = 0, otherCount = 0;
+    uint64_t totalNcaBytes = 0;
+    std::ostringstream out;
+    out << "PACOTE NSP/PFS0 VALIDADO\n";
+    out << "Entradas: " << package.entries().size() << "\n";
+    for (const auto& entry : package.entries()) {
+        std::string name = entry.name;
+        std::transform(name.begin(), name.end(), name.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (name.size() >= 4 && name.compare(name.size() - 4, 4, ".nca") == 0) {
+            ++ncaCount;
+            totalNcaBytes += entry.size;
+        } else if (name.size() >= 4 && name.compare(name.size() - 4, 4, ".tik") == 0) {
+            ++ticketCount;
+        } else if (name.size() >= 5 && name.compare(name.size() - 5, 5, ".cert") == 0) {
+            ++certCount;
+        } else {
+            ++otherCount;
+        }
+        if (package.entries().size() <= 64)
+            out << "- " << entry.name << " (" << entry.size << " bytes)\n";
+    }
+    out << "NCA: " << ncaCount << " | tickets: " << ticketCount
+        << " | certificados: " << certCount << " | outros: " << otherCount << "\n";
+    out << "Tamanho total de NCA: " << totalNcaBytes << " bytes\n";
+    out << "Inventário estrutural apenas: sem descriptografia, instalação ou execução de jogo.";
+    return respond(out.str());
 }
 
 extern "C" JNIEXPORT void JNICALL
