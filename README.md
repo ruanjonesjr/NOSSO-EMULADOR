@@ -4,7 +4,7 @@ Projeto independente de emulação para Android, com implementação própria em
 
 ## O que existe no repositório
 
-- Aplicativo Android com SurfaceView e integração JNI.
+- Aplicativo Android com SurfaceView e integração JNI; a CPU convidada executa fatias em uma thread nativa gerenciada, interrompida e aguardada no encerramento.
 - Backend Vulkan Android que cria uma Surface, seleciona uma fila gráfica/apresentação, cria swapchain e apresenta um frame de limpeza.
 - Memória convidada paginada com permissões de leitura, escrita e execução, validação de intervalos e verificação de entry point/stack antes de iniciar threads.
 - Interpretador AArch64 parcial: branches condicionais e por registrador, CBZ/CBNZ, TBZ/TBNZ, ADR/ADRP, MOVZ/MOVK, ADD/SUB, operações lógicas, bitfield (SBFM/BFM/UBFM e aliases LSL/LSR/ASR), MADD/MSUB, UDIV/SDIV, LDR literal, acessos unsigned/unscaled e LDP/STP.
