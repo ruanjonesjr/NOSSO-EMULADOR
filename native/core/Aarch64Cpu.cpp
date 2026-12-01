@@ -260,6 +260,57 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Conditional select family: CSEL, CSINC, CSINV and CSNEG.
+    if ((ins & 0x1FE00000U) == 0x1A800000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const bool invert = ((ins >> 30) & 1U) != 0;
+        const bool increment = ((ins >> 10) & 1U) != 0;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t condition = static_cast<uint8_t>((ins >> 12) & 0xFU);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        uint64_t value = conditionPassed(condition)
+                ? (rn == 31 ? 0 : x[rn])
+                : (rm == 31 ? 0 : x[rm]);
+        if (!conditionPassed(condition)) {
+            if (invert) value = ~value;
+            if (increment) value = (invert ? (~value + 1U) : (value + 1U));
+        }
+        value &= mask;
+        if (rd != 31) x[rd] = value;
+        return true;
+    }
+
+    // Variable shifts: LSLV, LSRV, ASRV and RORV.
+    if ((ins & 0x1FE0FC00U) == 0x1AC02000U ||
+        (ins & 0x1FE0FC00U) == 0x1AC02400U ||
+        (ins & 0x1FE0FC00U) == 0x1AC02800U ||
+        (ins & 0x1FE0FC00U) == 0x1AC02C00U) {
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned operation = (ins >> 10) & 3U;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const unsigned width = is64 ? 64U : 32U;
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t value = (rn == 31 ? 0 : x[rn]) & mask;
+        const unsigned amount = static_cast<unsigned>(
+                (rm == 31 ? 0 : x[rm]) & (width - 1U));
+        uint64_t shifted = value;
+        if (operation == 0U) shifted = (value << amount) & mask;
+        else if (operation == 1U) shifted = value >> amount;
+        else if (operation == 2U) {
+            const bool sign = ((value >> (width - 1U)) & 1U) != 0;
+            shifted = amount == 0U ? value :
+                    ((value >> amount) | (sign ? (mask << (width - amount)) : 0U));
+        } else if (amount != 0U) {
+            shifted = ((value >> amount) | (value << (width - amount))) & mask;
+        }
+        if (rd != 31) x[rd] = shifted & mask;
+        return true;
+    }
+
     // ADD/SUB shifted register (LSL, LSR or ASR; no flag update).
     if ((ins & 0x1F200000U) == 0x0B000000U) {
         const bool is64 = (ins >> 31) != 0;
