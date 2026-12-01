@@ -381,7 +381,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         else if (opc == 1U) value = left | immediate;
         else value = left ^ immediate;
         value &= widthMask;
-        if (rd != 31U && opc != 3U) x[rd] = value;
+        if (rd != 31U) x[rd] = value;
         if (opc == 3U) {
             n = ((value >> (width - 1U)) & 1U) != 0;
             z = value == 0;
@@ -424,7 +424,7 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         else if (opc == 1U) value = left | right;
         else value = left ^ right;
         value &= mask;
-        if (rd != 31 && opc != 3U) x[rd] = value;
+        if (rd != 31) x[rd] = value;
         if (opc == 3U) {
             n = ((value >> (is64 ? 63U : 31U)) & 1U) != 0;
             z = value == 0;
