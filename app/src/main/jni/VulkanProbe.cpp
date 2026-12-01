@@ -19,6 +19,7 @@
 #include "../../../../native/fs/NsoImage.hpp"
 #include "../../../../native/fs/NsoLoader.hpp"
 #include "../../../../native/fs/Pfs0Archive.hpp"
+#include "../../../../native/fs/FileDescriptorByteSource.hpp"
 
 namespace {
 VkInstance instance = VK_NULL_HANDLE;
@@ -676,26 +677,16 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
 
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeInspectNsp(
-        JNIEnv* env, jclass, jbyteArray javaData) {
-    auto respond = [env](const std::string& message) {
-        return env->NewStringUTF(message.c_str());
-    };
-    if (javaData == nullptr) return respond("ERRO: pacote NSP vazio.");
-    const jsize length = env->GetArrayLength(javaData);
-    if (length < 16 || static_cast<uint64_t>(length) > 512ULL * 1024ULL * 1024ULL)
-        return respond("ERRO: tamanho NSP inválido ou acima de 512 MiB.");
-    std::vector<uint8_t> bytes(static_cast<size_t>(length));
-    env->GetByteArrayRegion(javaData, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
-    if (env->ExceptionCheck()) {
-        env->ExceptionClear();
-        return respond("ERRO: não foi possível copiar o pacote NSP.");
-    }
-    auto source = std::make_shared<nosso::fs::MemoryByteSource>(std::move(bytes));
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeInspectNspFd(
+        JNIEnv* env, jclass, jint fileDescriptor, jlong fileSize) {
+    auto respond = [env](const std::string& message) { return env->NewStringUTF(message.c_str()); };
+    if (fileDescriptor < 0 || fileSize < 16)
+        return respond("ERRO: descritor ou tamanho NSP inválido.");
+    auto source = std::make_shared<nosso::fs::FileDescriptorByteSource>(
+            fileDescriptor, static_cast<uint64_t>(fileSize));
     nosso::fs::Pfs0Archive package;
     if (!package.open(source))
         return respond("ERRO: pacote não possui estrutura PFS0 válida ou contém entradas fora dos limites.");
-
     size_t ncaCount = 0, ticketCount = 0, certCount = 0, otherCount = 0;
     uint64_t totalNcaBytes = 0;
     std::ostringstream out;
