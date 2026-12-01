@@ -123,6 +123,33 @@ void testLogicalShiftedInvertedAliases() {
     require(cpu.z == false && cpu.n == false, "BICS updates N and Z flags");
 }
 
+void testVariableShifts() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x9000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map variable-shift code");
+    const std::array<uint32_t, 4> code{{
+        0x9AC12002U, // LSLV X2, X0, X1
+        0x9AC12403U, // LSRV X3, X0, X1
+        0x9AC12804U, // ASRV X4, X0, X1
+        0x9AC12C05U  // RORV X5, X0, X1
+    }};
+    require(memory.write(0x9000, code.data(), sizeof(code)), "write variable-shift code");
+    require(memory.protect(0x9000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect variable-shift code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x9000);
+    cpu.x[0] = 0x8000000000000003ULL;
+    cpu.x[1] = 4;
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "variable-shift slice completes");
+    require(cpu.x[2] == 0x30U, "LSLV shifts left by register amount");
+    require(cpu.x[3] == 0x0800000000000000ULL, "LSRV shifts right by register amount");
+    require(cpu.x[4] == 0xF800000000000000ULL, "ASRV preserves sign");
+    require(cpu.x[5] == 0x3800000000000000ULL, "RORV rotates right by register amount");
+}
+
 void testRegisterOffsetLoad() {
     nosso::GuestMemory memory;
     require(memory.map(0x5000, nosso::GuestMemory::PageSize,
@@ -173,6 +200,7 @@ int main() {
     testLiteralLoad();
     testLogicalImmediate();
     testLogicalShiftedInvertedAliases();
+    testVariableShifts();
     testRegisterOffsetLoad();
     std::cout << "All native core tests passed\n";
     return 0;
