@@ -2,29 +2,44 @@ package com.ruanjonesjr.nossoemulador;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
-    private static final int REQUEST_OPEN_NSO = 1001;
+    private static final int REQUEST_OPEN_FILE = 1001;
     private static final int MAX_NSO_BYTES = 512 * 1024 * 1024;
+    private static final int BG = Color.rgb(11, 15, 25);
+    private static final int PANEL = Color.rgb(22, 29, 44);
+    private static final int MUTED = Color.rgb(151, 164, 184);
+    private static final int ACCENT = Color.rgb(91, 141, 255);
 
-    static {
-        System.loadLibrary("vulkan_probe");
-    }
+    static { System.loadLibrary("vulkan_probe"); }
 
     private TextView status;
+    private TextView gpuStatus;
+    private TextView fileStatus;
+    private ProgressBar progress;
     private volatile boolean nativeReady;
     private final ExecutorService nativeExecutor = Executors.newSingleThreadExecutor(r ->
             new Thread(r, "NativeEmulator"));
@@ -34,51 +49,177 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native String nativeLoadNso(byte[] data);
     private static native void nativeStop();
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-
-        status = new TextView(this);
-        status.setTextSize(14);
-        status.setPadding(20, 20, 20, 20);
-        status.setText("NOSSO-EMULADOR\nVulkan Android e núcleo próprio");
-        root.addView(status, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        Button openNso = new Button(this);
-        openNso.setText("Abrir executável NSO");
-        openNso.setOnClickListener(view -> openNsoPicker());
-        root.addView(openNso, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        SurfaceView surfaceView = new SurfaceView(this);
-        root.addView(surfaceView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
-        surfaceView.getHolder().addCallback(this);
-
-        setContentView(root);
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    private void openNsoPicker() {
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radius));
+        return drawable;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private LinearLayout panel() {
+        LinearLayout layout = column();
+        layout.setPadding(dp(18), dp(16), dp(18), dp(16));
+        layout.setBackground(shape(PANEL, 18));
+        return layout;
+    }
+
+    private Button actionButton(String label, boolean primary, Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(Color.WHITE);
+        button.setBackground(shape(primary ? ACCENT : Color.rgb(39, 49, 69), 14));
+        button.setPadding(dp(12), dp(10), dp(12), dp(10));
+        button.setOnClickListener(v -> action.run());
+        return button;
+    }
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+
+        LinearLayout page = column();
+        page.setBackgroundColor(BG);
+        page.setPadding(dp(18), dp(18), dp(18), dp(16));
+
+        TextView brand = text("NOSSO", 13, ACCENT, true);
+        brand.setLetterSpacing(0.18f);
+        page.addView(brand);
+        TextView heading = text("EMULADOR", 29, Color.WHITE, true);
+        page.addView(heading);
+        TextView subtitle = text("Projeto independente para Android", 14, MUTED, false);
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(-1, -2);
+        subParams.bottomMargin = dp(18);
+        page.addView(subtitle, subParams);
+
+        LinearLayout library = panel();
+        library.addView(text("BIBLIOTECA", 12, MUTED, true));
+        TextView empty = text("Nenhum jogo adicionado", 19, Color.WHITE, true);
+        LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
+        emptyParams.topMargin = dp(8);
+        library.addView(empty, emptyParams);
+        TextView hint = text("A leitura de NSP/XCI e a execução de jogos ainda estão em desenvolvimento. Esta versão não inicia jogos comerciais.", 13, MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
+        hintParams.topMargin = dp(6);
+        library.addView(hint, hintParams);
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+        cardParams.bottomMargin = dp(14);
+        page.addView(library, cardParams);
+
+        Button open = actionButton("＋   Selecionar arquivo", true, this::openFilePicker);
+        page.addView(open, new LinearLayout.LayoutParams(-1, dp(54)));
+
+        LinearLayout selected = panel();
+        LinearLayout.LayoutParams selectedParams = new LinearLayout.LayoutParams(-1, -2);
+        selectedParams.topMargin = dp(14);
+        selectedParams.bottomMargin = dp(14);
+        page.addView(selected, selectedParams);
+        selected.addView(text("ARQUIVO SELECIONADO", 11, MUTED, true));
+        fileStatus = text("Aguardando arquivo", 14, Color.WHITE, true);
+        LinearLayout.LayoutParams fileParams = new LinearLayout.LayoutParams(-1, -2);
+        fileParams.topMargin = dp(8);
+        selected.addView(fileStatus, fileParams);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(-1, dp(5));
+        progressParams.topMargin = dp(12);
+        selected.addView(progress, progressParams);
+
+        LinearLayout display = panel();
+        display.addView(text("TELA DE EXECUÇÃO", 11, MUTED, true));
+        SurfaceView surface = new SurfaceView(this);
+        LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(-1, dp(190));
+        surfaceParams.topMargin = dp(12);
+        display.addView(surface, surfaceParams);
+        surface.getHolder().addCallback(this);
+        LinearLayout.LayoutParams displayParams = new LinearLayout.LayoutParams(-1, -2);
+        page.addView(display, displayParams);
+
+        LinearLayout bottom = panel();
+        LinearLayout.LayoutParams bottomParams = new LinearLayout.LayoutParams(-1, -2);
+        bottomParams.topMargin = dp(14);
+        page.addView(bottom, bottomParams);
+        bottom.addView(text("SISTEMA", 11, MUTED, true));
+        gpuStatus = text("Vulkan: inicializando…", 13, Color.WHITE, false);
+        LinearLayout.LayoutParams gpuParams = new LinearLayout.LayoutParams(-1, -2);
+        gpuParams.topMargin = dp(7);
+        bottom.addView(gpuStatus, gpuParams);
+        status = text("Núcleo: aguardando", 13, MUTED, false);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
+        statusParams.topMargin = dp(5);
+        bottom.addView(status, statusParams);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(page);
+        setContentView(scroll);
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Exception ignored) { }
+        String path = uri.getLastPathSegment();
+        return path == null ? "arquivo" : path;
+    }
+
+    private void openFilePicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        startActivityForResult(intent, REQUEST_OPEN_NSO);
+        startActivityForResult(intent, REQUEST_OPEN_FILE);
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_OPEN_NSO || resultCode != RESULT_OK ||
+        if (requestCode != REQUEST_OPEN_FILE || resultCode != RESULT_OK ||
                 data == null || data.getData() == null) return;
 
         Uri uri = data.getData();
-        status.setText("Lendo executável selecionado...");
+        String name = displayName(uri);
+        String lower = name.toLowerCase(Locale.ROOT);
+        fileStatus.setText(name);
+        if (lower.endsWith(".nsp") || lower.endsWith(".xci")) {
+            status.setText("Formato reconhecido. O carregador NSP/XCI e a inicialização do sistema ainda não estão implementados.");
+            progress.setVisibility(View.GONE);
+            return;
+        }
+        if (!lower.endsWith(".nso")) {
+            status.setText("Formato não suportado nesta versão. Selecione um NSO descompactado para o teste do carregador.");
+            progress.setVisibility(View.GONE);
+            return;
+        }
+
+        status.setText("Lendo NSO… isso apenas valida/carrega o executável; ainda não inicia um jogo.");
+        progress.setIndeterminate(true);
+        progress.setVisibility(View.VISIBLE);
         nativeExecutor.execute(() -> {
             String message;
             try (InputStream input = getContentResolver().openInputStream(uri);
@@ -86,64 +227,66 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 if (input == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
                 byte[] buffer = new byte[64 * 1024];
                 int count;
+                long total = 0;
                 while ((count = input.read(buffer)) != -1) {
-                    if (output.size() > MAX_NSO_BYTES - count)
+                    total += count;
+                    if (total > MAX_NSO_BYTES)
                         throw new IllegalArgumentException("Arquivo acima do limite de 512 MiB.");
                     output.write(buffer, 0, count);
+                    final long bytes = total;
+                    runOnUiThread(() -> status.setText(String.format(Locale.ROOT,
+                            "Lendo NSO… %.1f MiB", bytes / 1048576.0)));
                 }
                 message = nativeLoadNso(output.toByteArray());
             } catch (Exception error) {
                 message = "Falha ao abrir NSO: " + error.getMessage();
             }
             final String result = message;
-            runOnUiThread(() -> status.setText(result));
+            runOnUiThread(() -> {
+                progress.setVisibility(View.GONE);
+                status.setText(result);
+            });
         });
     }
 
-    @Override
-    public void surfaceCreated(SurfaceHolder holder) {
+    @Override public void surfaceCreated(SurfaceHolder holder) {
         nativeExecutor.execute(() -> {
             String result;
             try {
                 result = nativeStart(holder.getSurface());
                 nativeReady = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
-                if (nativeReady) result = result + "\n\n" + nativeRender();
+                if (nativeReady) result = result + "\n" + nativeRender();
             } catch (Throwable error) {
-                result = "Falha ao iniciar Vulkan Surface: " + error;
+                result = "Falha ao iniciar Vulkan: " + error;
                 nativeReady = false;
             }
             final String message = result;
-            runOnUiThread(() -> status.setText(message));
+            runOnUiThread(() -> {
+                gpuStatus.setText(message);
+                status.setText(nativeReady ? "Núcleo: pronto para testes de executável" : "Núcleo: Vulkan indisponível");
+            });
         });
     }
 
-    @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (nativeReady) {
-            // Android may replace the Surface size after rotation, split-screen,
-            // or window relayout. Recreate the Vulkan swapchain against the
-            // current ANativeWindow dimensions instead of rendering to stale
-            // swapchain images.
-            nativeReady = false;
-            nativeExecutor.execute(() -> {
-                String result = nativeStart(holder.getSurface());
-                final boolean ready = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
-                runOnUiThread(() -> {
-                    nativeReady = ready;
-                    status.setText(result);
-                });
+    @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (!nativeReady) return;
+        nativeReady = false;
+        nativeExecutor.execute(() -> {
+            String result = nativeStart(holder.getSurface());
+            final boolean ready = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
+            runOnUiThread(() -> {
+                nativeReady = ready;
+                gpuStatus.setText(result);
             });
-        }
+        });
     }
 
-    @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {
+    @Override public void surfaceDestroyed(SurfaceHolder holder) {
         nativeReady = false;
         nativeExecutor.execute(MainActivity::nativeStop);
     }
 
-    @Override
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         nativeReady = false;
         nativeExecutor.execute(MainActivity::nativeStop);
         nativeExecutor.shutdown();
