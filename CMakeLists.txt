@@ -10,6 +10,7 @@ add_library(nosso_cpu_core STATIC
     native/core/Aarch64Cpu.cpp
     native/gpu/GpuCommandProcessor.cpp
     native/gpu/GpuAddressSpace.cpp
+    native/gpu/GpuCommandQueue.cpp
 )
 target_include_directories(nosso_cpu_core PUBLIC native/core native/gpu)
 target_compile_options(nosso_cpu_core PRIVATE -Wall -Wextra -Wpedantic)
@@ -19,6 +20,10 @@ if(BUILD_TESTING)
     add_executable(nosso_native_tests native/tests/CoreTests.cpp)
     add_executable(nosso_gpu_tests native/tests/GpuCommandProcessorTests.cpp)
     add_executable(nosso_gpu_memory_tests native/tests/GpuAddressSpaceTests.cpp)
+    add_executable(nosso_gpu_queue_tests native/tests/GpuCommandQueueTests.cpp)
+    target_link_libraries(nosso_gpu_queue_tests PRIVATE nosso_cpu_core)
+    target_compile_options(nosso_gpu_queue_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME nosso_gpu_queue_tests COMMAND nosso_gpu_queue_tests)
     target_link_libraries(nosso_gpu_memory_tests PRIVATE nosso_cpu_core)
     target_compile_options(nosso_gpu_memory_tests PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME nosso_gpu_memory_tests COMMAND nosso_gpu_memory_tests)
