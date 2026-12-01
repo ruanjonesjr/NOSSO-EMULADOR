@@ -336,6 +336,61 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Logical immediate: AND, ORR, EOR and ANDS. Decode the ARM bitmask
+    // immediate and replicate its rotated element across the destination width.
+    if ((ins & 0x1F800000U) == 0x12000000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned opc = (ins >> 29) & 3U;
+        const unsigned nBit = (ins >> 22) & 1U;
+        const unsigned immr = (ins >> 16) & 0x3FU;
+        const unsigned imms = (ins >> 10) & 0x3FU;
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const unsigned width = is64 ? 64U : 32U;
+        const uint64_t widthMask = is64 ? UINT64_MAX : UINT32_MAX;
+        const unsigned selector = (nBit << 6U) | ((~imms) & 0x3FU);
+        unsigned len = 0;
+        for (unsigned value = selector; value >>= 1U;) ++len;
+        if (opc == 3U || (nBit != 0U && !is64) || len < 1U || len > 6U ||
+            (1U << len) > width) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const unsigned levels = (1U << len) - 1U;
+        const unsigned s = imms & levels;
+        const unsigned r = immr & levels;
+        if (s == levels) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const unsigned elementWidth = 1U << len;
+        const uint64_t elementMask = elementWidth == 64U
+                ? UINT64_MAX : ((uint64_t{1} << elementWidth) - 1U);
+        const uint64_t ones = (uint64_t{1} << (s + 1U)) - 1U;
+        const uint64_t rotated = r == 0U ? ones :
+                ((ones >> r) | (ones << (elementWidth - r))) & elementMask;
+        uint64_t immediate = 0;
+        for (unsigned shift = 0; shift < width; shift += elementWidth)
+            immediate |= rotated << shift;
+        immediate &= widthMask;
+        const uint64_t left = (rn == 31U ? 0U : x[rn]) & widthMask;
+        uint64_t value = 0;
+        if (opc == 0U || opc == 3U) value = left & immediate;
+        else if (opc == 1U) value = left | immediate;
+        else value = left ^ immediate;
+        value &= widthMask;
+        if (rd != 31U && opc != 3U) x[rd] = value;
+        if (opc == 3U) {
+            n = ((value >> (width - 1U)) & 1U) != 0;
+            z = value == 0;
+            c = false;
+            v = false;
+        }
+        return true;
+    }
+
     // Logical shifted-register: AND, ORR, EOR and ANDS.
     if ((ins & 0x1F000000U) == 0x0A000000U) {
         const bool is64 = (ins >> 31) != 0;
