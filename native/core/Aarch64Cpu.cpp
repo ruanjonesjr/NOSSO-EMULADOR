@@ -48,7 +48,7 @@ bool Aarch64Cpu::conditionPassed(uint8_t condition) const noexcept {
     case 0xB: return n != v;
     case 0xC: return !z && (n == v);
     case 0xD: return z || (n != v);
-    case 0xE: return true;
+    case 0xE: case 0xF: return true;
     default: return false;
     }
 }
@@ -309,8 +309,8 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
             const __int128 signedRight = is64 ? static_cast<__int128>(static_cast<int64_t>(right))
                                                : static_cast<__int128>(static_cast<int32_t>(right));
             const __int128 signedResult = signedLeft + signedRight + carryIn;
-            const __int128 signedMin = -(__int128{1} << (width - 1U));
-            const __int128 signedMax = (__int128{1} << (width - 1U)) - 1;
+            const __int128 signedMin = -(static_cast<__int128>(1) << (width - 1U));
+            const __int128 signedMax = (static_cast<__int128>(1) << (width - 1U)) - 1;
             overflow = signedResult < signedMin || signedResult > signedMax;
         } else {
             const uint64_t borrow = carryIn ? 0U : 1U;
