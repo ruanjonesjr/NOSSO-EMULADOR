@@ -624,6 +624,41 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Variable shifts: LSLV, LSRV, ASRV and RORV.
+    if ((ins & 0x1FE0FC00U) == 0x1AC02000U) {
+        const bool is64 = (ins >> 31) != 0;
+        const unsigned width = is64 ? 64U : 32U;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const unsigned operation = (ins >> 10) & 3U;
+        const uint64_t mask = is64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t value = (rn == 31U ? 0U : x[rn]) & mask;
+        const uint64_t shiftSource = rm == 31U ? 0U : x[rm];
+        const unsigned amount = static_cast<unsigned>(shiftSource & (width - 1U));
+        uint64_t shifted = value;
+        switch (operation) {
+        case 0U:
+            shifted = (value << amount) & mask;
+            break;
+        case 1U:
+            shifted = value >> amount;
+            break;
+        case 2U: {
+            const bool sign = ((value >> (width - 1U)) & 1U) != 0;
+            shifted = amount == 0U ? value :
+                ((value >> amount) | (sign ? (mask << (width - amount)) : 0U));
+            break;
+        }
+        case 3U:
+            if (amount != 0U)
+                shifted = (value >> amount) | (value << (width - amount));
+            break;
+        }
+        if (rd != 31U) x[rd] = shifted & mask;
+        return true;
+    }
+
     // Test bit and branch (TBZ/TBNZ), including bit 32..63.
     if ((ins & 0x7E000000U) == 0x36000000U) {
         const unsigned bit = (((ins >> 31) & 1U) << 5) | ((ins >> 19) & 0x1FU);
