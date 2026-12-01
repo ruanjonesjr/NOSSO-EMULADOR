@@ -6,6 +6,11 @@
 
 namespace nosso::fs {
 namespace {
+// Keep malformed guest metadata from forcing multi-gigabyte allocations on
+// Android. The same ceiling is applied to each NSO segment by NsoImage.
+constexpr uint64_t MaximumBssSize = 512ULL * 1024ULL * 1024ULL;
+constexpr size_t ZeroFillChunkSize = 64U * 1024U;
+
 uint64_t pageAlign(uint64_t value) {
     if (value > std::numeric_limits<uint64_t>::max() - (GuestMemory::PageSize - 1))
         return 0;
@@ -58,6 +63,7 @@ NsoLoadResult NsoLoader::load(hle::KernelProcess& process, const NsoImage& image
     for (size_t i = 1; i < ranges.size(); ++i)
         if (ranges[i].begin < ranges[i - 1].end) return result;
 
+    if (image.bssSize() > MaximumBssSize) return result;
     const uint64_t bssSize = pageAlign(image.bssSize());
     if (image.bssSize() != 0 && bssSize == 0) return result;
     const uint64_t bssStart = imageEnd;
@@ -92,8 +98,16 @@ NsoLoadResult NsoLoader::load(hle::KernelProcess& process, const NsoImage& image
         ok = process.mapMemory(bssStart, bssSize, MemoryPermission::ReadWrite);
         if (ok) {
             mapped.push_back({bssStart, bssEnd});
-            std::vector<uint8_t> zeroes(static_cast<size_t>(bssSize), 0);
-            ok = process.writeMemory(bssStart, zeroes.data(), zeroes.size());
+            // Zero BSS incrementally: never allocate a second buffer as large
+            // as the guest BSS (which can be hundreds of MiB).
+            const std::vector<uint8_t> zeroes(ZeroFillChunkSize, 0);
+            uint64_t offset = 0;
+            while (ok && offset < bssSize) {
+                const size_t chunk = static_cast<size_t>(
+                        std::min<uint64_t>(zeroes.size(), bssSize - offset));
+                ok = process.writeMemory(bssStart + offset, zeroes.data(), chunk);
+                offset += chunk;
+            }
         }
     }
     if (ok) {
