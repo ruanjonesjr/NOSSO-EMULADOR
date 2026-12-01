@@ -120,9 +120,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         if (nativeReady) {
+            // Android may replace the Surface size after rotation, split-screen,
+            // or window relayout. Recreate the Vulkan swapchain against the
+            // current ANativeWindow dimensions instead of rendering to stale
+            // swapchain images.
+            nativeReady = false;
             nativeExecutor.execute(() -> {
-                String result = nativeRender();
-                runOnUiThread(() -> status.setText(result));
+                String result = nativeStart(holder.getSurface());
+                final boolean ready = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
+                runOnUiThread(() -> {
+                    nativeReady = ready;
+                    status.setText(result);
+                });
             });
         }
     }
