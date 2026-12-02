@@ -28,6 +28,7 @@ public:
         uint8_t subchannel{0};
         uint16_t method{0};
         uint32_t value{0};
+        uint32_t classId{0};
     };
 
     using MethodHandler = std::function<bool(const MethodWrite&)>;
@@ -47,6 +48,7 @@ public:
     SubmitResult submit(const uint32_t* words, std::size_t wordCount);
 
     uint32_t registerValue(uint8_t subchannel, uint16_t method) const noexcept;
+    uint32_t boundClass(uint8_t subchannel) const noexcept;
     uint64_t submittedWords() const noexcept { return submittedWords_; }
     uint64_t submittedMethods() const noexcept { return submittedMethods_; }
 
@@ -54,6 +56,7 @@ private:
     bool writeMethod(uint8_t subchannel, uint16_t method, uint32_t value);
 
     std::array<std::array<uint32_t, RegisterCount>, SubchannelCount> registers_{};
+    std::array<uint32_t, SubchannelCount> boundClasses_{};
     MethodHandler handler_{};
     uint64_t submittedWords_{0};
     uint64_t submittedMethods_{0};
