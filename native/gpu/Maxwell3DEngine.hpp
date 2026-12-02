@@ -1,0 +1,73 @@
+#pragma once
+
+#include "GpuCommandProcessor.hpp"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+
+namespace nosso {
+
+// First Maxwell 3D method interpreter. Method numbers are byte offsets / 4,
+// as used by the NV9097/NVB197 class headers.
+class Maxwell3DEngine final {
+public:
+    static constexpr uint32_t ClassFermi3D = 0x9097;
+    static constexpr uint32_t ClassMaxwellB = 0xB197;
+
+    enum class Primitive : uint8_t {
+        Points, Lines, LineStrip, Triangles, TriangleStrip, TriangleFan
+    };
+
+    struct Viewport {
+        float x{0}, y{0}, width{0}, height{0};
+        float minDepth{0}, maxDepth{1};
+        bool valid{false};
+    };
+    struct Scissor {
+        int32_t x{0}, y{0};
+        uint32_t width{0}, height{0};
+        bool enabled{false};
+        bool valid{false};
+    };
+    struct DrawCommand {
+        Primitive primitive{Primitive::Triangles};
+        uint32_t firstVertex{0};
+        uint32_t vertexCount{0};
+        uint32_t instanceCount{1};
+    };
+    struct ClearCommand {
+        uint32_t mask{0};
+        uint32_t colorTarget{0};
+    };
+
+    using DrawHandler = std::function<void(const DrawCommand&)>;
+    using ClearHandler = std::function<void(const ClearCommand&)>;
+
+    void reset() noexcept;
+    void setDrawHandler(DrawHandler handler);
+    void setClearHandler(ClearHandler handler);
+    bool handle(const GpuCommandProcessor::MethodWrite& write);
+
+    const Viewport& viewport(uint32_t index = 0) const noexcept;
+    const Scissor& scissor(uint32_t index = 0) const noexcept;
+    uint64_t drawCount() const noexcept { return drawCount_; }
+    uint64_t clearCount() const noexcept { return clearCount_; }
+    uint64_t ignoredMethodCount() const noexcept { return ignoredMethodCount_; }
+
+private:
+    static float asFloat(uint32_t bits) noexcept;
+    void updateViewport(uint16_t method, uint32_t value);
+    void updateScissor(uint16_t method, uint32_t value);
+
+    std::array<uint32_t, 0x2000> registers_{};
+    std::array<Viewport, 16> viewports_{};
+    std::array<Scissor, 16> scissors_{};
+    DrawHandler drawHandler_{};
+    ClearHandler clearHandler_{};
+    uint64_t drawCount_{0};
+    uint64_t clearCount_{0};
+    uint64_t ignoredMethodCount_{0};
+};
+
+} // namespace nosso
