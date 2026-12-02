@@ -193,6 +193,7 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
     } else if (result.reason == CpuStopReason::SupervisorCall) {
         hle::SvcContext context{};
         context.x = cpu_.x;
+        context.fp = cpu_.fp;
         context.pc = cpu_.pc;
         context.sp = cpu_.sp;
         context.n = cpu_.n;
@@ -205,6 +206,7 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
         if (activeThreadId_ == active->id() &&
             active->state() == hle::GuestThreadState::Running) {
             cpu_.x = context.x;
+            cpu_.fp = context.fp;
             cpu_.pc = context.pc;
             cpu_.sp = context.sp;
             cpu_.n = context.n;
@@ -213,9 +215,16 @@ CpuRunResult EmulatorCore::runSlice(uint64_t instructionBudget) {
             cpu_.v = context.v;
             active->context() = cpu_.saveContext();
         } else {
-            active->context() = hle::GuestCpuContext{
-                context.x, context.pc, context.sp, context.n, context.z, context.c, context.v
-            };
+            hle::GuestCpuContext saved{};
+            saved.x = context.x;
+            saved.fp = context.fp;
+            saved.pc = context.pc;
+            saved.sp = context.sp;
+            saved.n = context.n;
+            saved.z = context.z;
+            saved.c = context.c;
+            saved.v = context.v;
+            active->context() = saved;
         }
         if (svcResult != hle::SvcResult::Handled) {
             state_ = CoreState::Faulted;
