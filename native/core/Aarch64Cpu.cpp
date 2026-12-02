@@ -673,6 +673,30 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // High half of a 64x64-bit product: SMULH and UMULH.
+    if ((ins & 0x7FE0FC00U) == 0x1B407C00U ||
+        (ins & 0x7FE0FC00U) == 0x1BC07C00U) {
+        const bool isUnsigned = ((ins >> 23) & 1U) != 0;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint64_t left = rn == 31U ? 0U : x[rn];
+        const uint64_t right = rm == 31U ? 0U : x[rm];
+        uint64_t high;
+        if (isUnsigned) {
+            const unsigned __int128 product =
+                static_cast<unsigned __int128>(left) * right;
+            high = static_cast<uint64_t>(product >> 64U);
+        } else {
+            const __int128 product =
+                static_cast<__int128>(static_cast<int64_t>(left)) *
+                static_cast<__int128>(static_cast<int64_t>(right));
+            high = static_cast<uint64_t>(product >> 64U);
+        }
+        if (rd != 31U) x[rd] = high;
+        return true;
+    }
+
     // Long integer multiply-add/subtract: SMADDL, SMSUBL, UMADDL and UMSUBL.
     // The 32-bit operands are extended to 64 bits before multiplication.
     if ((ins & 0x7F200000U) == 0x1B200000U) {
