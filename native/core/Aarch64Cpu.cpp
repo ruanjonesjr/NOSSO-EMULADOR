@@ -1018,6 +1018,55 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // SIMD/FP register-pair transfers: STP/LDP S and D registers.
+    if ((ins & 0x3E000000U) == 0x2C000000U) {
+        const unsigned opc = (ins >> 30) & 3U;
+        const bool load = ((ins >> 22) & 1U) != 0;
+        const unsigned mode = (ins >> 23) & 3U;
+        if (opc > 1U || mode == 0U) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        const unsigned width = opc == 0U ? 4U : 8U;
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint8_t rt2 = static_cast<uint8_t>((ins >> 10) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint64_t base = rn == 31U ? sp : x[rn];
+        const int64_t offset = static_cast<int64_t>(
+                signExtend((ins >> 15) & 0x7FU, 7)) * static_cast<int64_t>(width);
+        const uint64_t address = mode == 1U ? base :
+                static_cast<uint64_t>(static_cast<int64_t>(base) + offset);
+        std::array<uint8_t, 16> pairBytes{};
+        if (load) {
+            if (!memory.read(address, pairBytes.data(), width * 2U)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+            uint64_t first = 0, second = 0;
+            std::memcpy(&first, pairBytes.data(), width);
+            std::memcpy(&second, pairBytes.data() + width, width);
+            fp[rt] = first;
+            fp[rt2] = second;
+        } else {
+            std::memcpy(pairBytes.data(), &fp[rt], width);
+            std::memcpy(pairBytes.data() + width, &fp[rt2], width);
+            if (!memory.write(address, pairBytes.data(), width * 2U)) {
+                result.reason = CpuStopReason::MemoryFault;
+                result.exceptionCode = static_cast<uint32_t>(address);
+                return false;
+            }
+        }
+        if (mode == 1U || mode == 3U) {
+            const uint64_t updated = static_cast<uint64_t>(
+                    static_cast<int64_t>(base) + offset);
+            if (rn == 31U) sp = updated;
+            else x[rn] = updated;
+        }
+        return true;
+    }
+
     // Load/store register pair: STP/LDP 32-bit and 64-bit, offset/pre/post-index.
     if ((ins & 0x3E000000U) == 0x28000000U) {
         const unsigned opc = (ins >> 30) & 3U;
