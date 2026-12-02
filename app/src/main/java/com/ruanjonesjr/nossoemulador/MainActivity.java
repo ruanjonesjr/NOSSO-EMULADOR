@@ -119,13 +119,38 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         subParams.bottomMargin = dp(18);
         page.addView(subtitle, subParams);
 
+        LinearLayout hero = panel();
+        hero.setBackground(shape(Color.rgb(24, 38, 67), 22));
+        TextView eyebrow = text("ANDROID  •  ARM64  •  VULKAN", 10, Color.rgb(151, 190, 255), true);
+        eyebrow.setLetterSpacing(0.12f);
+        hero.addView(eyebrow);
+        TextView heroTitle = text("Sua biblioteca\nde jogos", 27, Color.WHITE, true);
+        LinearLayout.LayoutParams heroTitleParams = new LinearLayout.LayoutParams(-1, -2);
+        heroTitleParams.topMargin = dp(9);
+        hero.addView(heroTitle, heroTitleParams);
+        TextView heroInfo = text("Organize seus arquivos NSP, XCI e NSO em um só lugar.", 13, Color.rgb(190, 204, 226), false);
+        LinearLayout.LayoutParams heroInfoParams = new LinearLayout.LayoutParams(-1, -2);
+        heroInfoParams.topMargin = dp(7);
+        hero.addView(heroInfo, heroInfoParams);
+        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1, -2);
+        heroParams.bottomMargin = dp(14);
+        page.addView(hero, heroParams);
+
         LinearLayout library = panel();
-        library.addView(text("BIBLIOTECA", 12, MUTED, true));
-        TextView empty = text("Nenhum jogo adicionado", 19, Color.WHITE, true);
+        LinearLayout libraryHeading = new LinearLayout(this);
+        libraryHeading.setGravity(Gravity.CENTER_VERTICAL);
+        libraryHeading.setOrientation(LinearLayout.HORIZONTAL);
+        TextView libraryTitle = text("BIBLIOTECA", 12, MUTED, true);
+        libraryTitle.setLetterSpacing(0.1f);
+        libraryHeading.addView(libraryTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView libraryCount = text("0 ARQUIVOS", 10, ACCENT, true);
+        libraryHeading.addView(libraryCount);
+        library.addView(libraryHeading);
+        TextView empty = text("Ainda está vazia", 19, Color.WHITE, true);
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
-        emptyParams.topMargin = dp(8);
+        emptyParams.topMargin = dp(10);
         library.addView(empty, emptyParams);
-        TextView hint = text("A leitura estrutural de NSP/XCI está disponível. A execução de jogos ainda não está implementada nesta versão.", 13, MUTED, false);
+        TextView hint = text("Adicione um arquivo para conferir sua estrutura e seus metadados. A execução de jogos ainda não está disponível.", 13, MUTED, false);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
         hintParams.topMargin = dp(6);
         library.addView(hint, hintParams);
@@ -133,8 +158,16 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         cardParams.bottomMargin = dp(14);
         page.addView(library, cardParams);
 
-        Button open = actionButton("＋   Selecionar arquivo", true, this::openFilePicker);
-        page.addView(open, new LinearLayout.LayoutParams(-1, dp(54)));
+        LinearLayout quickActions = new LinearLayout(this);
+        quickActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button open = actionButton("＋  Adicionar arquivo", true, this::openFilePicker);
+        quickActions.addView(open, new LinearLayout.LayoutParams(0, dp(54), 1));
+        Button info = actionButton("Sobre o núcleo", false, () -> status.setText(
+                "Núcleo experimental ARM64. Vulkan inicializa a superfície; renderização de comandos Switch ainda está em desenvolvimento."));
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, dp(54), 1);
+        infoParams.leftMargin = dp(8);
+        quickActions.addView(info, infoParams);
+        page.addView(quickActions);
 
         LinearLayout selected = panel();
         LinearLayout.LayoutParams selectedParams = new LinearLayout.LayoutParams(-1, -2);
