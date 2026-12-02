@@ -22,6 +22,8 @@ public:
     struct Viewport {
         float x{0}, y{0}, width{0}, height{0};
         float minDepth{0}, maxDepth{1};
+        float scaleX{0}, scaleY{0}, scaleZ{0};
+        float offsetX{0}, offsetY{0}, offsetZ{0};
         bool valid{false};
     };
     struct Scissor {
