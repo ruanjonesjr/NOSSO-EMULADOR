@@ -84,6 +84,31 @@ void testScalarFloatingPointLoadStore() {
     require(loadedDouble == dbl, "scalar D STR/LDR round trip");
 }
 
+void testFloatingPointRegisterPairTransfers() {
+    nosso::GuestMemory memory;
+    require(memory.map(0xD800, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map FP pair code");
+    require(memory.map(0xE800, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map FP pair data");
+    const std::array<uint32_t, 2> code{{
+        0x6D000440U, // STP D0, D1, [X2]
+        0x6D400C44U  // LDP D4, D3, [X2]
+    }};
+    require(memory.write(0xD800, code.data(), sizeof(code)), "write FP pair code");
+    require(memory.protect(0xD800, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect FP pair code");
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0xD800);
+    cpu.x[2] = 0xE800;
+    cpu.fp[0] = 0x0123456789ABCDEFULL;
+    cpu.fp[1] = 0xFEDCBA9876543210ULL;
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "FP pair transfer sequence completes");
+    require(cpu.fp[4] == cpu.fp[0] && cpu.fp[3] == cpu.fp[1],
+            "STP/LDP D pair preserves both FP registers");
+}
+
 void testScalarFloatingPointCompare() {
     const std::array<uint32_t, 3> code{{
         0x1E270020U, // FMOV S0, W1
@@ -378,6 +403,7 @@ int main() {
     testScalarFloatingPoint();
     testFloatingPointContextPersistence();
     testScalarFloatingPointCompare();
+    testFloatingPointRegisterPairTransfers();
     testScalarFloatingPointLoadStore();
     std::cout << "All native core tests passed\n";
     return 0;
