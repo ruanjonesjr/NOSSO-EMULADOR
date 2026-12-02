@@ -8,6 +8,14 @@
 #include <iostream>
 
 namespace {
+
+void require(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        std::exit(1);
+    }
+}
+
 void testScalarFloatingPoint() {
     nosso::GuestMemory memory;
     require(memory.map(0xC000, nosso::GuestMemory::PageSize,
@@ -41,13 +49,6 @@ void testScalarFloatingPoint() {
     require(add == 8.0F && mul == 12.0F && div == 3.0F && sub == 4.0F,
             "scalar FP arithmetic results");
     require(cpu.x[7] == 8U, "FMOV transfers scalar FP result to W register");
-}
-
-void require(bool condition, const char* message) {
-    if (!condition) {
-        std::cerr << "FAIL: " << message << '\n';
-        std::exit(1);
-    }
 }
 
 void testMemoryPermissions() {
