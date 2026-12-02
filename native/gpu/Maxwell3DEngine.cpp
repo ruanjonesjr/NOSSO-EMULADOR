@@ -112,8 +112,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
     if (write.method == MethodDrawVertexArray) {
         if (write.value == 0) return true;
         DrawCommand command{};
-        command.vertexCount = write.value & 0x00FFFFFFU;
-        command.firstVertex = (write.value >> 24U) & 0xFFU;
+        command.vertexCount = write.value;
         if (command.vertexCount == 0) return true;
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
