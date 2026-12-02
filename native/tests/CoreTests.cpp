@@ -190,6 +190,33 @@ void testIntegerExecution() {
     require(run.instructions == 4, "instruction accounting");
 }
 
+void testLongMultiplyAccumulate() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x1800, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map long multiply code");
+    const std::array<uint32_t, 4> code{{
+        0x9B210803U, // SMADDL X3, W0, W1, X2
+        0x9BA10804U, // UMADDL X4, W0, W1, X2
+        0x9B218805U, // SMSUBL X5, W0, W1, X2
+        0x9BA18806U  // UMSUBL X6, W0, W1, X2
+    }};
+    require(memory.write(0x1800, code.data(), sizeof(code)), "write long multiply code");
+    require(memory.protect(0x1800, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect long multiply code");
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x1800);
+    cpu.x[0] = 0xFFFFFFFDU; // -3 as a W register
+    cpu.x[1] = 4U;
+    cpu.x[2] = 10U;
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "long multiply-accumulate slice completes");
+    require(cpu.x[3] == static_cast<uint64_t>(-2LL), "SMADDL sign-extends operands");
+    require(cpu.x[4] == 17179869178ULL, "UMADDL zero-extends operands");
+    require(cpu.x[5] == static_cast<uint64_t>(-22LL), "SMSUBL subtracts accumulator");
+    require(cpu.x[6] == 17179869158ULL, "UMSUBL subtracts accumulator");
+}
+
 void testBitfieldAndMultiplyDivide() {
     nosso::GuestMemory memory;
     require(memory.map(0x2000, nosso::GuestMemory::PageSize,
@@ -392,6 +419,7 @@ void testLiteralLoad() {
 int main() {
     testMemoryPermissions();
     testIntegerExecution();
+    testLongMultiplyAccumulate();
     testBitfieldAndMultiplyDivide();
     testLiteralLoad();
     testLogicalImmediate();
