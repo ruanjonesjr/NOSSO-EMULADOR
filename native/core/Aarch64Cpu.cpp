@@ -100,6 +100,38 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // FCMP scalar S/D: update NZCV for ordered and unordered comparisons.
+    if ((ins & 0xFF20FC1FU) == 0x1E202000U) {
+        const bool isDouble = ((ins >> 22) & 1U) != 0;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        bool less = false, equal = false, greater = false, unordered = false;
+        if (isDouble) {
+            double left = 0.0, right = 0.0;
+            std::memcpy(&left, &fp[rn], sizeof(left));
+            std::memcpy(&right, &fp[rm], sizeof(right));
+            unordered = (left != left) || (right != right);
+            less = left < right;
+            equal = left == right;
+            greater = left > right;
+        } else {
+            const uint32_t leftBits = static_cast<uint32_t>(fp[rn]);
+            const uint32_t rightBits = static_cast<uint32_t>(fp[rm]);
+            float left = 0.0F, right = 0.0F;
+            std::memcpy(&left, &leftBits, sizeof(left));
+            std::memcpy(&right, &rightBits, sizeof(right));
+            unordered = (left != left) || (right != right);
+            less = left < right;
+            equal = left == right;
+            greater = left > right;
+        }
+        n = less || unordered;
+        z = equal;
+        c = greater || equal || unordered;
+        v = unordered;
+        return true;
+    }
+
     // FMOV between scalar FP and general-purpose registers (S/W and D/X).
     if ((ins & 0xFFFFFC00U) == 0x1E260000U ||
         (ins & 0xFFFFFC00U) == 0x1E270000U ||
