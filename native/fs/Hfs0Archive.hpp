@@ -14,6 +14,7 @@ struct Hfs0Entry {
     uint64_t offset{0};
     uint64_t size{0};
     uint32_t hashedRegionSize{0};
+    uint32_t hashedRegionOffset{0};
 };
 
 class Hfs0Archive final {
