@@ -17,6 +17,7 @@ enum class CpuStopReason : uint8_t {
 
 struct CpuContext {
     std::array<uint64_t, 31> x{};
+    std::array<uint64_t, 32> fp{};
     uint64_t pc{0};
     uint64_t sp{0};
     bool n{false};
