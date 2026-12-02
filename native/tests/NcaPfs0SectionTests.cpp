@@ -1,6 +1,7 @@
 #include "MemoryByteSource.hpp"
 #include "NcaPfs0Section.hpp"
 #include "Pfs0Archive.hpp"
+#include "Sha256.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -35,6 +36,8 @@ std::vector<uint8_t> makeSection() {
     section[pfsOffset + 0x32] = 0x53;
     section[pfsOffset + 0x33] = 0x4f;
     section[pfsOffset + 0x34] = 0x30;
+    const auto digest = nosso::fs::sha256(section.data() + pfsOffset, 0x35);
+    for (size_t i = 0; i < digest.size(); ++i) section[i] = digest[i];
     return section;
 }
 std::vector<uint8_t> makeFsHeader() {
@@ -70,6 +73,22 @@ void testOpensPfs0WithinPlaintextSection() {
             executable[1] == 'S' && executable[2] == 'O' && executable[3] == '0',
             "embedded NSO bytes are correct");
 }
+void testVerifiesPlaintextBlockHashes() {
+    auto bytes = makeSection();
+    auto source = std::make_shared<nosso::fs::MemoryByteSource>(bytes);
+    auto header = makeFsHeader();
+    nosso::fs::NcaPfs0Info info{};
+    require(nosso::fs::NcaPfs0Section::parse(*source, header.data(), header.size(), info),
+            "parse section before hash verification");
+    require(nosso::fs::NcaPfs0Section::verifyDataBlocks(*source, info),
+            "accept PFS0 data matching SHA-256 block digest");
+
+    bytes[0x220] ^= 0x01;
+    auto modified = std::make_shared<nosso::fs::MemoryByteSource>(std::move(bytes));
+    require(!nosso::fs::NcaPfs0Section::verifyDataBlocks(*modified, info),
+            "reject PFS0 data modified after hash creation");
+}
+
 void testRejectsInvalidSuperblocks() {
     auto section = std::make_shared<nosso::fs::MemoryByteSource>(
             std::vector<uint8_t>(0x300, 0));
@@ -91,6 +110,7 @@ void testRejectsInvalidSuperblocks() {
 int main() {
     testOpensPfs0WithinPlaintextSection();
     testRejectsInvalidSuperblocks();
+    testVerifiesPlaintextBlockHashes();
     std::cout << "All NCA PFS0 section tests passed\n";
     return 0;
 }
