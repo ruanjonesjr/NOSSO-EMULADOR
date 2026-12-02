@@ -47,14 +47,21 @@ void Maxwell3DEngine::updateViewport(uint16_t method, uint32_t value) {
     Viewport& vp = viewports_[index];
     const float f = asFloat(value);
     switch (field) {
-        case 0: vp.width = f * 2.0f; break;       // scale X
-        case 1: vp.height = f * 2.0f; break;      // scale Y
-        case 2: vp.maxDepth = f; break;           // scale Z
-        case 3: vp.x = f; break;                  // translate X
-        case 4: vp.y = f; break;                  // translate Y
-        case 5: vp.minDepth = f; break;           // translate Z
+        case 0: vp.scaleX = f; break;
+        case 1: vp.scaleY = f; break;
+        case 2: vp.scaleZ = f; break;
+        case 3: vp.offsetX = f; break;
+        case 4: vp.offsetY = f; break;
+        case 5: vp.offsetZ = f; break;
         default: break;
     }
+    // Maxwell stores viewport half-extents as SCALE and center as OFFSET.
+    vp.width = 2.0f * (vp.scaleX < 0.0f ? -vp.scaleX : vp.scaleX);
+    vp.height = 2.0f * (vp.scaleY < 0.0f ? -vp.scaleY : vp.scaleY);
+    vp.x = vp.offsetX - (vp.scaleX < 0.0f ? -vp.scaleX : vp.scaleX);
+    vp.y = vp.offsetY - (vp.scaleY < 0.0f ? -vp.scaleY : vp.scaleY);
+    vp.minDepth = vp.offsetZ - (vp.scaleZ < 0.0f ? -vp.scaleZ : vp.scaleZ);
+    vp.maxDepth = vp.offsetZ + (vp.scaleZ < 0.0f ? -vp.scaleZ : vp.scaleZ);
     vp.valid = true;
 }
 
