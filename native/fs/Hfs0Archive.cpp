@@ -82,7 +82,7 @@ bool Hfs0Archive::open(std::shared_ptr<const ByteSource> source) {
             if (!source->read(entry.offset + hashedRegionOffset,
                               hashedData.data(), hashedData.size())) return false;
             const auto digest = sha256(hashedData.data(), hashedData.size());
-            if (!std::equal(digest.begin(), digest.end(), item + 0x28)) return false;
+            if (!std::equal(digest.begin(), digest.end(), item + 0x20)) return false;
         }
         if (fileSize != 0) {
             const DataRange range{relativeOffset, relativeOffset + fileSize};
