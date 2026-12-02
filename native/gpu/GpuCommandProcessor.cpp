@@ -44,14 +44,25 @@ GpuCommandProcessor::SubmitResult GpuCommandProcessor::submit(
     while (cursor < wordCount) {
         const uint32_t header = words[cursor++];
         ++submittedWords_;
+
+        // FIFO_DMA headers use SEC_OP in bits 31:29, a dword method
+        // address in bits 12:0, subchannel in bits 15:13, and count/data
+        // in bits 28:16. A zero word is the universal NOP.
+        if (header == 0) continue;
+
         const uint32_t opcode = header >> 29U;
         const uint16_t method = static_cast<uint16_t>(header & 0x1FFFU);
         const uint8_t subchannel = static_cast<uint8_t>((header >> 13U) & 7U);
         const uint32_t count = (header >> 16U) & 0x1FFFU;
         ++result.packets;
 
+        if (opcode == static_cast<uint32_t>(PacketKind::EndSegment)) {
+            result.success = true;
+            return result;
+        }
+
         if (opcode == static_cast<uint32_t>(PacketKind::Immediate)) {
-            const uint32_t value = (header >> 16U) & 0x1FFFU;
+            const uint32_t value = count;
             if (!writeMethod(subchannel, method, value)) {
                 result.faultWord = header;
                 result.error = "immediate method rejected";
@@ -61,10 +72,15 @@ GpuCommandProcessor::SubmitResult GpuCommandProcessor::submit(
             continue;
         }
 
-        if (opcode != static_cast<uint32_t>(PacketKind::Incrementing) &&
-            opcode != static_cast<uint32_t>(PacketKind::NonIncrementing)) {
+        const bool incrementing =
+                opcode == static_cast<uint32_t>(PacketKind::Incrementing);
+        const bool nonIncrementing =
+                opcode == static_cast<uint32_t>(PacketKind::NonIncrementing);
+        const bool incrementOnce =
+                opcode == static_cast<uint32_t>(PacketKind::IncrementOnce);
+        if (!incrementing && !nonIncrementing && !incrementOnce) {
             result.faultWord = header;
-            result.error = "unsupported pushbuffer opcode";
+            result.error = "unsupported FIFO_DMA control opcode";
             return result;
         }
         if (count > wordCount - cursor) {
@@ -72,18 +88,18 @@ GpuCommandProcessor::SubmitResult GpuCommandProcessor::submit(
             result.error = "truncated pushbuffer packet";
             return result;
         }
-        if (count != 0 && method >= RegisterCount) {
-            result.faultWord = header;
-            result.error = "method address out of range";
-            return result;
-        }
 
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t value = words[cursor++];
             ++submittedWords_;
-            const uint32_t target = opcode ==
-                    static_cast<uint32_t>(PacketKind::Incrementing)
-                    ? static_cast<uint32_t>(method) + i : method;
+
+            // ONE_INC advances from the initial method to the next method
+            // once; the rest of the payload is streamed to that next method.
+            const uint32_t target = incrementing
+                    ? static_cast<uint32_t>(method) + i
+                    : incrementOnce
+                        ? static_cast<uint32_t>(method) + (i == 0 ? 0U : 1U)
+                        : static_cast<uint32_t>(method);
             if (target >= RegisterCount ||
                 !writeMethod(subchannel, static_cast<uint16_t>(target), value)) {
                 result.faultWord = header;
