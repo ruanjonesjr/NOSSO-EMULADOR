@@ -48,6 +48,7 @@ void testScalarFloatingPoint() {
     std::memcpy(&sub, &cpu.fp[6], sizeof(sub));
     require(add == 8.0F && mul == 12.0F && div == 3.0F && sub == 4.0F,
             "scalar FP arithmetic results");
+    if (cpu.x[7] != 8U) std::cerr << "FMOV W7 actual=" << cpu.x[7] << " fp3=" << static_cast<uint32_t>(cpu.fp[3]) << "\\n";
     require(cpu.x[7] == 8U, "FMOV transfers scalar FP result to W register");
 }
 
