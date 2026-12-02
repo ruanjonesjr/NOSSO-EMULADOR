@@ -84,6 +84,35 @@ void testScalarFloatingPointLoadStore() {
     require(loadedDouble == dbl, "scalar D STR/LDR round trip");
 }
 
+void testScalarFloatingPointCompare() {
+    const std::array<uint32_t, 3> code{{
+        0x1E270020U, // FMOV S0, W1
+        0x1E270042U, // FMOV S2, W2
+        0x1E222000U  // FCMP S0, S2
+    }};
+    const auto runCompare = [&code](float left, float right) {
+        nosso::GuestMemory memory;
+        require(memory.map(0xF000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadWrite), "map FCMP code");
+        require(memory.write(0xF000, code.data(), sizeof(code)), "write FCMP code");
+        require(memory.protect(0xF000, nosso::GuestMemory::PageSize,
+                               nosso::MemoryPermission::ReadExecute), "protect FCMP code");
+        nosso::Aarch64Cpu cpu;
+        cpu.reset(0xF000);
+        std::memcpy(&cpu.x[1], &left, sizeof(left));
+        std::memcpy(&cpu.x[2], &right, sizeof(right));
+        const auto result = cpu.run(memory, code.size());
+        require(result.reason == nosso::CpuStopReason::BudgetExhausted, "FCMP sequence completes");
+        return cpu.saveContext();
+    };
+    const auto less = runCompare(1.0F, 2.0F);
+    require(less.n && !less.z && !less.c && !less.v, "FCMP less-than flags");
+    const auto equal = runCompare(2.0F, 2.0F);
+    require(!equal.n && equal.z && equal.c && !equal.v, "FCMP equal flags");
+    const auto greater = runCompare(3.0F, 2.0F);
+    require(!greater.n && !greater.z && greater.c && !greater.v, "FCMP greater-than flags");
+}
+
 void testMemoryPermissions() {
     nosso::GuestMemory memory;
     require(memory.map(0x1000, nosso::GuestMemory::PageSize,
@@ -332,6 +361,7 @@ int main() {
     testRegisterOffsetLoad();
     testConditionalSelectFamily();
     testScalarFloatingPoint();
+    testScalarFloatingPointCompare();
     testScalarFloatingPointLoadStore();
     std::cout << "All native core tests passed\n";
     return 0;
