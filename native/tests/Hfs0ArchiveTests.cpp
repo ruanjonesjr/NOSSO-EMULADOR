@@ -37,7 +37,7 @@ std::vector<uint8_t> makeArchive() {
     for (size_t i = 0; i < name.size(); ++i) bytes[0x50 + i] = static_cast<uint8_t>(name[i]);
     for (size_t i = 0; i < payload.size(); ++i) bytes[dataOffset + i] = static_cast<uint8_t>(payload[i]);
     const auto digest = nosso::fs::sha256(bytes.data() + dataOffset, payload.size());
-    for (size_t i = 0; i < digest.size(); ++i) bytes[0x10 + 0x28 + i] = digest[i];
+    for (size_t i = 0; i < digest.size(); ++i) bytes[0x10 + 0x20 + i] = digest[i];
     return bytes;
 }
 void testValidArchive() {
