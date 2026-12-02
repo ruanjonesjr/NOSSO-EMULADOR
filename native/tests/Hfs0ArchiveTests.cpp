@@ -83,6 +83,18 @@ void testRejectsOverlappingPayloads() {
     require(!archive.open(source), "reject overlapping HFS0 payload ranges");
 }
 
+void testSha256KnownVector() {
+    const std::string input = "abc";
+    const auto digest = nosso::fs::sha256(
+            reinterpret_cast<const uint8_t*>(input.data()), input.size());
+    const uint8_t expected[32] = {
+        0xba,0x78,0x16,0xbf,0x8f,0x01,0xcf,0xea,0x41,0x41,0x40,0xde,0x5d,0xae,0x22,0x23,
+        0xb0,0x03,0x61,0xa3,0x96,0x17,0x7a,0x9c,0xb4,0x10,0xff,0x61,0xf2,0x00,0x15,0xad
+    };
+    require(std::equal(digest.begin(), digest.end(), expected),
+            "SHA-256 matches the standard abc test vector");
+}
+
 void testRejectsTamperedHashedRegion() {
     auto bytes = makeArchive();
     const size_t dataOffset = 0x10 + 0x40 + std::string("secure").size() + 1;
@@ -115,6 +127,7 @@ void testRejectsInvalidArchive() {
 int main() {
     testValidArchive();
     testRejectsInvalidArchive();
+    testSha256KnownVector();
     testRejectsTamperedHashedRegion();
     testRejectsOverlappingPayloads();
     std::cout << "All HFS0 archive tests passed\n";
