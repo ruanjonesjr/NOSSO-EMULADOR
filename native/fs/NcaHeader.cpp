@@ -1,4 +1,5 @@
 #include "NcaHeader.hpp"
+#include "Sha256.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -58,6 +59,16 @@ bool NcaHeader::parseDecrypted(const ByteSource& nca,
             const uint64_t b1 = b0 + sections[j].size;
             if (a0 < b1 && b0 < a1) return false;
         }
+    }
+
+    // The decrypted NCA header contains one SHA-256 digest for each
+    // 0x200-byte filesystem header. Validate every section that is present.
+    for (size_t i = 0; i < sections.size(); ++i) {
+        if (!sections[i].present) continue;
+        const uint8_t* fsHeader = header + 0x400 + i * 0x200;
+        const auto digest = sha256(fsHeader, 0x200);
+        if (!std::equal(digest.begin(), digest.end(), header + 0x280 + i * 0x20))
+            return false;
     }
 
     parsed.sections = sections;
