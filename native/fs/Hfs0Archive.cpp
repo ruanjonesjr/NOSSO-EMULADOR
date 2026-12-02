@@ -54,10 +54,12 @@ bool Hfs0Archive::open(std::shared_ptr<const ByteSource> source) {
         const uint64_t fileSize = readU64(item + 8);
         const uint32_t nameOffset = readU32(item + 16);
         const uint32_t hashedRegionSize = readU32(item + 20);
+        const uint32_t hashedRegionOffset = readU32(item + 24);
         if (nameOffset >= strings.size() ||
             relativeOffset > source->size() - dataOffset ||
             fileSize > source->size() - dataOffset - relativeOffset ||
-            hashedRegionSize > fileSize) return false;
+            hashedRegionOffset > fileSize ||
+            hashedRegionSize > fileSize - hashedRegionOffset) return false;
 
         const char* nameStart = reinterpret_cast<const char*>(strings.data() + nameOffset);
         const size_t remaining = strings.size() - nameOffset;
@@ -71,6 +73,7 @@ bool Hfs0Archive::open(std::shared_ptr<const ByteSource> source) {
         entry.offset = dataOffset + relativeOffset;
         entry.size = fileSize;
         entry.hashedRegionSize = hashedRegionSize;
+        entry.hashedRegionOffset = hashedRegionOffset;
         if (fileSize != 0) {
             const DataRange range{relativeOffset, relativeOffset + fileSize};
             for (const DataRange& previous : dataRanges) {
