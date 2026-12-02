@@ -51,6 +51,39 @@ void testScalarFloatingPoint() {
     require(cpu.x[7] == 0x41000000U, "FMOV transfers scalar FP bit pattern to W register");
 }
 
+void testScalarFloatingPointLoadStore() {
+    nosso::GuestMemory memory;
+    require(memory.map(0xD000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map FP load/store code");
+    const std::array<uint32_t, 4> code{{
+        0xBD000020U, // STR S0, [X1]
+        0xBD400022U, // LDR S2, [X1]
+        0xFD000024U, // STR D4, [X1]
+        0xFD400026U  // LDR D6, [X1]
+    }};
+    require(memory.write(0xD000, code.data(), sizeof(code)), "write FP load/store code");
+    require(memory.protect(0xD000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect FP load/store code");
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0xD000);
+    const float single = 3.25F;
+    const double dbl = 9.5;
+    std::memcpy(&cpu.fp[0], &single, sizeof(single));
+    std::memcpy(&cpu.fp[4], &dbl, sizeof(dbl));
+    cpu.x[1] = 0xE000;
+    require(memory.map(0xE000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map FP data page");
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "FP load/store instruction slice completes");
+    float loadedSingle = 0.0F;
+    double loadedDouble = 0.0;
+    std::memcpy(&loadedSingle, &cpu.fp[2], sizeof(loadedSingle));
+    std::memcpy(&loadedDouble, &cpu.fp[6], sizeof(loadedDouble));
+    require(loadedSingle == single, "scalar S STR/LDR round trip");
+    require(loadedDouble == dbl, "scalar D STR/LDR round trip");
+}
+
 void testMemoryPermissions() {
     nosso::GuestMemory memory;
     require(memory.map(0x1000, nosso::GuestMemory::PageSize,
@@ -299,6 +332,7 @@ int main() {
     testRegisterOffsetLoad();
     testConditionalSelectFamily();
     testScalarFloatingPoint();
+    testScalarFloatingPointLoadStore();
     std::cout << "All native core tests passed\n";
     return 0;
 }
