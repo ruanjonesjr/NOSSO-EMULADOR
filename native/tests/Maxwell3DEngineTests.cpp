@@ -26,7 +26,7 @@ void testViewportAndScissor() {
     const auto& vp = engine.viewport();
     require(vp.valid && vp.width == 1280.0f && vp.height == 720.0f,
             "viewport scale converted to dimensions");
-    require(vp.x == 640.0f && vp.y == 360.0f, "viewport offset preserved");
+    require(vp.x == 0.0f && vp.y == 0.0f, "viewport origin derived from center and half extent");
 
     require(engine.handle({0, 0x0E00 / 4, 1, cls}), "scissor enable accepted");
     require(engine.handle({0, 0x0E04 / 4, (600U << 16U) | 10U, cls}),
