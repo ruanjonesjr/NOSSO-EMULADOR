@@ -1,5 +1,6 @@
 #include "Hfs0Archive.hpp"
 #include "MemoryByteSource.hpp"
+#include "Sha256.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -35,6 +36,8 @@ std::vector<uint8_t> makeArchive() {
     put32(bytes, 0x24, static_cast<uint32_t>(payload.size()));
     for (size_t i = 0; i < name.size(); ++i) bytes[0x50 + i] = static_cast<uint8_t>(name[i]);
     for (size_t i = 0; i < payload.size(); ++i) bytes[dataOffset + i] = static_cast<uint8_t>(payload[i]);
+    const auto digest = nosso::fs::sha256(bytes.data() + dataOffset, payload.size());
+    for (size_t i = 0; i < digest.size(); ++i) bytes[0x10 + 0x28 + i] = digest[i];
     return bytes;
 }
 void testValidArchive() {
@@ -80,6 +83,15 @@ void testRejectsOverlappingPayloads() {
     require(!archive.open(source), "reject overlapping HFS0 payload ranges");
 }
 
+void testRejectsTamperedHashedRegion() {
+    auto bytes = makeArchive();
+    const size_t dataOffset = 0x10 + 0x40 + std::string("secure").size() + 1;
+    bytes[dataOffset] ^= 0x01;
+    nosso::fs::Hfs0Archive archive;
+    require(!archive.open(std::make_shared<nosso::fs::MemoryByteSource>(bytes)),
+            "reject HFS0 payload whose hashed region was modified");
+}
+
 void testRejectsInvalidArchive() {
     auto bytes = makeArchive();
     bytes[0] = 'X';
@@ -103,6 +115,7 @@ void testRejectsInvalidArchive() {
 int main() {
     testValidArchive();
     testRejectsInvalidArchive();
+    testRejectsTamperedHashedRegion();
     testRejectsOverlappingPayloads();
     std::cout << "All HFS0 archive tests passed\n";
     return 0;
