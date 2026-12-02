@@ -125,7 +125,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
         emptyParams.topMargin = dp(8);
         library.addView(empty, emptyParams);
-        TextView hint = text("A leitura de NSP/XCI e a execução de jogos ainda estão em desenvolvimento. Esta versão não inicia jogos comerciais.", 13, MUTED, false);
+        TextView hint = text("A leitura estrutural de NSP/XCI está disponível. A execução de jogos ainda não está implementada nesta versão.", 13, MUTED, false);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
         hintParams.topMargin = dp(6);
         library.addView(hint, hintParams);
