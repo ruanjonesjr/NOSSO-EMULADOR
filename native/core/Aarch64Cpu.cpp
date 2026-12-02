@@ -915,11 +915,40 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
-    // Unsigned-immediate LDR/STR, including signed narrow loads.
+    // Unsigned-immediate scalar integer and FP LDR/STR.
     if ((ins & 0x3B000000U) == 0x39000000U) {
+        const bool fpTransfer = (ins & 0x04000000U) != 0;
         const unsigned sizeLog2 = (ins >> 30) & 3U;
         const unsigned width = 1U << sizeLog2;
         const unsigned opc = (ins >> 22) & 3U;
+        if (fpTransfer) {
+            // Scalar S/D transfers use opc=0 for STR and opc=1 for LDR.
+            if (opc > 1U || width < 4U) {
+                result.reason = CpuStopReason::InvalidInstruction;
+                result.exceptionCode = ins;
+                return false;
+            }
+            const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+            const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+            const uint64_t base = rn == 31 ? sp : x[rn];
+            const uint64_t address = base + (uint64_t{(ins >> 10) & 0xFFFU} * width);
+            if (opc == 0U) {
+                if (!memory.write(address, &fp[rt], width)) {
+                    result.reason = CpuStopReason::MemoryFault;
+                    result.exceptionCode = static_cast<uint32_t>(address);
+                    return false;
+                }
+            } else {
+                uint64_t value = 0;
+                if (!memory.read(address, &value, width)) {
+                    result.reason = CpuStopReason::MemoryFault;
+                    result.exceptionCode = static_cast<uint32_t>(address);
+                    return false;
+                }
+                fp[rt] = value;
+            }
+            return true;
+        }
         if ((opc == 2U && width == 8U) || (opc == 3U && width >= 4U)) {
             result.reason = CpuStopReason::InvalidInstruction;
             result.exceptionCode = ins;
