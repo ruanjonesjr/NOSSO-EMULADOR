@@ -8,18 +8,20 @@
 
 namespace nosso {
 
-// Decoder for the Tegra pushbuffer packet format used by the guest GPU.
-// It deliberately stops at method dispatch: Maxwell register semantics and
-// Vulkan command translation are implemented by later engine-specific layers.
+// Decoder for NVIDIA/Tegra FIFO_DMA pushbuffer packets used by the Switch GPU.
+// Method addresses are dword indices; engine-specific register semantics are
+// dispatched through MethodHandler.
 class GpuCommandProcessor final {
 public:
     static constexpr std::size_t SubchannelCount = 8;
     static constexpr std::size_t RegisterCount = 0x2000;
 
     enum class PacketKind : uint8_t {
-        Incrementing = 0,
-        NonIncrementing = 1,
-        Immediate = 2
+        Incrementing = 1,
+        NonIncrementing = 3,
+        Immediate = 4,
+        IncrementOnce = 5,
+        EndSegment = 7
     };
 
     struct MethodWrite {
