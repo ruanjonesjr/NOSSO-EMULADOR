@@ -191,6 +191,28 @@ void testIntegerExecution() {
 }
 
 void testLongMultiplyAccumulate() {
+    const std::array<uint32_t, 2> highCode{{
+        0x9BC97D07U, // UMULH X7, X8, X9
+        0x9B497D0AU  // SMULH X10, X8, X9
+    }};
+    nosso::GuestMemory highMemory;
+    require(highMemory.map(0xA000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadWrite), "map high multiply code");
+    require(highMemory.write(0xA000, highCode.data(), sizeof(highCode)),
+            "write high multiply code");
+    require(highMemory.protect(0xA000, nosso::GuestMemory::PageSize,
+                               nosso::MemoryPermission::ReadExecute),
+            "protect high multiply code");
+    nosso::Aarch64Cpu highCpu;
+    highCpu.reset(0xA000);
+    highCpu.x[8] = UINT64_MAX;
+    highCpu.x[9] = 2U;
+    const auto highRun = highCpu.run(highMemory, highCode.size());
+    require(highRun.reason == nosso::CpuStopReason::BudgetExhausted,
+            "high multiply slice completes");
+    require(highCpu.x[7] == 1U, "UMULH returns unsigned high half");
+    require(highCpu.x[10] == UINT64_MAX, "SMULH returns signed high half");
+
     nosso::GuestMemory memory;
     require(memory.map(0x1800, nosso::GuestMemory::PageSize,
                        nosso::MemoryPermission::ReadWrite), "map long multiply code");
