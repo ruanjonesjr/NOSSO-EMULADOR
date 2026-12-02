@@ -4,9 +4,45 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 
 namespace {
+void testScalarFloatingPoint() {
+    nosso::GuestMemory memory;
+    require(memory.map(0xC000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map scalar FP code");
+    const std::array<uint32_t, 8> code{{
+        0x1E270020U, // FMOV S0, W1
+        0x1E270042U, // FMOV S2, W2
+        0x1E222803U, // FADD S3, S0, S2
+        0x1E220804U, // FMUL S4, S0, S2
+        0x1E221805U, // FDIV S5, S0, S2
+        0x1E223806U, // FSUB S6, S0, S2
+        0x1E260067U, // FMOV W7, S3
+        0xD503201FU  // NOP
+    }};
+    require(memory.write(0xC000, code.data(), sizeof(code)), "write scalar FP code");
+    require(memory.protect(0xC000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect scalar FP code");
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0xC000);
+    const float a = 6.0F, b = 2.0F;
+    std::memcpy(&cpu.x[1], &a, sizeof(a));
+    std::memcpy(&cpu.x[2], &b, sizeof(b));
+    const auto run = cpu.run(memory, code.size());
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "scalar FP instruction slice completes");
+    float add = 0.0F, mul = 0.0F, div = 0.0F, sub = 0.0F;
+    std::memcpy(&add, &cpu.fp[3], sizeof(add));
+    std::memcpy(&mul, &cpu.fp[4], sizeof(mul));
+    std::memcpy(&div, &cpu.fp[5], sizeof(div));
+    std::memcpy(&sub, &cpu.fp[6], sizeof(sub));
+    require(add == 8.0F && mul == 12.0F && div == 3.0F && sub == 4.0F,
+            "scalar FP arithmetic results");
+    require(cpu.x[7] == 8U, "FMOV transfers scalar FP result to W register");
+}
+
 void require(bool condition, const char* message) {
     if (!condition) {
         std::cerr << "FAIL: " << message << '\n';
@@ -261,6 +297,7 @@ int main() {
     testOneSourceIntegerOperations();
     testRegisterOffsetLoad();
     testConditionalSelectFamily();
+    testScalarFloatingPoint();
     std::cout << "All native core tests passed\n";
     return 0;
 }
