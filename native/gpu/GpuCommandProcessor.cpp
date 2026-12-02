@@ -8,6 +8,7 @@ GpuCommandProcessor::GpuCommandProcessor() = default;
 
 void GpuCommandProcessor::reset() noexcept {
     for (auto& channel : registers_) channel.fill(0);
+    boundClasses_.fill(0);
     submittedWords_ = 0;
     submittedMethods_ = 0;
 }
@@ -22,12 +23,18 @@ uint32_t GpuCommandProcessor::registerValue(uint8_t subchannel,
     return registers_[subchannel][method];
 }
 
+uint32_t GpuCommandProcessor::boundClass(uint8_t subchannel) const noexcept {
+    return subchannel < SubchannelCount ? boundClasses_[subchannel] : 0;
+}
+
 bool GpuCommandProcessor::writeMethod(uint8_t subchannel, uint16_t method,
                                       uint32_t value) {
     if (subchannel >= SubchannelCount || method >= RegisterCount) return false;
-    const MethodWrite write{subchannel, method, value};
+    const uint32_t classId = method == 0 ? value : boundClasses_[subchannel];
+    const MethodWrite write{subchannel, method, value, classId};
     if (handler_ && !handler_(write)) return false;
     registers_[subchannel][method] = value;
+    if (method == 0) boundClasses_[subchannel] = value;
     ++submittedMethods_;
     return true;
 }
