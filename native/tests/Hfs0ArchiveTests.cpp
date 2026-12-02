@@ -45,6 +45,7 @@ void testValidArchive() {
     const auto* entry = archive.find("secure");
     require(entry != nullptr, "find HFS0 entry");
     require(entry->hashedRegionSize == 3, "hashed region size");
+    require(entry->hashedRegionOffset == 0, "hashed region offset");
     std::vector<uint8_t> data;
     require(archive.readFile(*entry, data), "read HFS0 entry");
     require(data.size() == 3 && data[0] == 'a' && data[2] == 'c', "HFS0 payload");
@@ -85,6 +86,12 @@ void testRejectsInvalidArchive() {
     nosso::fs::Hfs0Archive badMagic;
     require(!badMagic.open(std::make_shared<nosso::fs::MemoryByteSource>(bytes)),
             "reject invalid HFS0 magic");
+
+    bytes = makeArchive();
+    put32(bytes, 0x28, 2);
+    nosso::fs::Hfs0Archive badHashOffset;
+    require(!badHashOffset.open(std::make_shared<nosso::fs::MemoryByteSource>(bytes)),
+            "reject hash region offset beyond file");
 
     bytes = makeArchive();
     put32(bytes, 0x24, 0xFFFFFFFFU);
