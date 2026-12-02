@@ -1,7 +1,11 @@
 #include "NcaPfs0Section.hpp"
 #include "SubrangeByteSource.hpp"
+#include "Sha256.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstring>
+#include <vector>
 #include <limits>
 
 namespace nosso::fs {
@@ -65,6 +69,41 @@ bool NcaPfs0Section::parse(const ByteSource& section,
     parsed.pfs0Size = pfsSize;
     output = parsed;
     return true;
+}
+
+
+bool NcaPfs0Section::verifyDataBlocks(const ByteSource& section,
+                                      const NcaPfs0Info& info) noexcept {
+    if (info.blockSize < 0x200 || info.blockSize > 0x100000 ||
+        (info.blockSize & (info.blockSize - 1U)) != 0 ||
+        info.pfs0Size == 0 ||
+        !rangeFits(info.pfs0Offset, info.pfs0Size, section.size()) ||
+        !rangeFits(info.hashTableOffset, info.hashTableSize, section.size()))
+        return false;
+
+    const uint64_t blockCount = info.pfs0Size / info.blockSize +
+            ((info.pfs0Size % info.blockSize) != 0 ? 1U : 0U);
+    if (blockCount > std::numeric_limits<uint64_t>::max() / 32U ||
+        info.hashTableSize != blockCount * 32U)
+        return false;
+
+    std::vector<uint8_t> block(info.blockSize);
+    std::array<uint8_t, 32> expected{};
+    uint64_t remaining = info.pfs0Size;
+    for (uint64_t index = 0; index < blockCount; ++index) {
+        const size_t length = static_cast<size_t>(
+                remaining < info.blockSize ? remaining : info.blockSize);
+        if (!section.read(info.hashTableOffset + index * 32U,
+                          expected.data(), expected.size()) ||
+            !section.read(info.pfs0Offset + index * info.blockSize,
+                          block.data(), length))
+            return false;
+        const auto actual = sha256(block.data(), length);
+        if (!std::equal(actual.begin(), actual.end(), expected.begin()))
+            return false;
+        remaining -= length;
+    }
+    return remaining == 0;
 }
 
 std::shared_ptr<const ByteSource> NcaPfs0Section::openFilesystem(
