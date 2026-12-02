@@ -1,0 +1,148 @@
+#include "Maxwell3DEngine.hpp"
+
+#include <cstring>
+#include <utility>
+
+namespace nosso {
+namespace {
+constexpr uint16_t MethodViewportBase = 0x0A00 / 4;
+constexpr uint16_t MethodScissorBase = 0x0E00 / 4;
+constexpr uint16_t MethodDrawVertexArray = 0x0D78 / 4;
+constexpr uint16_t MethodClearSurface = 0x19D0 / 4;
+constexpr uint16_t MethodNoOperation = 0x0100 / 4;
+constexpr uint16_t MethodWaitForIdle = 0x0110 / 4;
+}
+
+void Maxwell3DEngine::reset() noexcept {
+    registers_.fill(0);
+    viewports_.fill({});
+    scissors_.fill({});
+    drawCount_ = 0;
+    clearCount_ = 0;
+    ignoredMethodCount_ = 0;
+}
+
+void Maxwell3DEngine::setDrawHandler(DrawHandler handler) {
+    drawHandler_ = std::move(handler);
+}
+
+void Maxwell3DEngine::setClearHandler(ClearHandler handler) {
+    clearHandler_ = std::move(handler);
+}
+
+float Maxwell3DEngine::asFloat(uint32_t bits) noexcept {
+    float value = 0.0f;
+    static_assert(sizeof(value) == sizeof(bits), "32-bit float required");
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+void Maxwell3DEngine::updateViewport(uint16_t method, uint32_t value) {
+    if (method < MethodViewportBase) return;
+    const uint16_t relative = method - MethodViewportBase;
+    const uint32_t index = relative / 8;
+    const uint32_t field = relative % 8;
+    if (index >= viewports_.size() || field > 5) return;
+
+    Viewport& vp = viewports_[index];
+    const float f = asFloat(value);
+    switch (field) {
+        case 0: vp.width = f * 2.0f; break;       // scale X
+        case 1: vp.height = f * 2.0f; break;      // scale Y
+        case 2: vp.maxDepth = f; break;           // scale Z
+        case 3: vp.x = f; break;                  // translate X
+        case 4: vp.y = f; break;                  // translate Y
+        case 5: vp.minDepth = f; break;           // translate Z
+        default: break;
+    }
+    vp.valid = true;
+}
+
+void Maxwell3DEngine::updateScissor(uint16_t method, uint32_t value) {
+    if (method < MethodScissorBase) return;
+    const uint16_t relative = method - MethodScissorBase;
+    const uint32_t index = relative / 4;
+    const uint32_t field = relative % 4;
+    if (index >= scissors_.size()) return;
+
+    Scissor& sc = scissors_[index];
+    switch (field) {
+        case 0: sc.enabled = (value & 1U) != 0; break;
+        case 1: {
+            const uint32_t minX = value & 0xFFFFU;
+            const uint32_t maxX = value >> 16U;
+            sc.x = static_cast<int32_t>(minX);
+            sc.width = maxX >= minX ? maxX - minX : 0;
+            break;
+        }
+        case 2: {
+            const uint32_t minY = value & 0xFFFFU;
+            const uint32_t maxY = value >> 16U;
+            sc.y = static_cast<int32_t>(minY);
+            sc.height = maxY >= minY ? maxY - minY : 0;
+            break;
+        }
+        default: break;
+    }
+    sc.valid = true;
+}
+
+bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
+    if (write.classId != ClassFermi3D && write.classId != ClassMaxwellB)
+        return true;
+
+    if (write.method < registers_.size())
+        registers_[write.method] = write.value;
+
+    if (write.method == MethodNoOperation || write.method == MethodWaitForIdle)
+        return true;
+
+    if (write.method >= MethodViewportBase &&
+        write.method < MethodViewportBase + 16 * 8) {
+        updateViewport(write.method, write.value);
+        return true;
+    }
+
+    if (write.method >= MethodScissorBase &&
+        write.method < MethodScissorBase + 16 * 4) {
+        updateScissor(write.method, write.value);
+        return true;
+    }
+
+    if (write.method == MethodDrawVertexArray) {
+        if (write.value == 0) return true;
+        DrawCommand command{};
+        command.vertexCount = write.value & 0x00FFFFFFU;
+        command.firstVertex = (write.value >> 24U) & 0xFFU;
+        if (command.vertexCount == 0) return true;
+        ++drawCount_;
+        if (drawHandler_) drawHandler_(command);
+        return true;
+    }
+
+    if (write.method == MethodClearSurface) {
+        ClearCommand command{};
+        command.mask = write.value & 0x3FU;
+        command.colorTarget = (write.value >> 6U) & 0xFU;
+        if (command.mask != 0) {
+            ++clearCount_;
+            if (clearHandler_) clearHandler_(command);
+        }
+        return true;
+    }
+
+    ++ignoredMethodCount_;
+    return true;
+}
+
+const Maxwell3DEngine::Viewport& Maxwell3DEngine::viewport(uint32_t index) const noexcept {
+    static const Viewport invalid{};
+    return index < viewports_.size() ? viewports_[index] : invalid;
+}
+
+const Maxwell3DEngine::Scissor& Maxwell3DEngine::scissor(uint32_t index) const noexcept {
+    static const Scissor invalid{};
+    return index < scissors_.size() ? scissors_[index] : invalid;
+}
+
+} // namespace nosso
