@@ -41,6 +41,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private TextView status;
     private TextView gpuStatus;
     private TextView fileStatus;
+    private TextView libraryEmpty;
+    private TextView libraryHint;
+    private TextView libraryCount;
     private ProgressBar progress;
     private volatile boolean nativeReady;
     private final ExecutorService nativeExecutor = Executors.newSingleThreadExecutor(r ->
@@ -143,17 +146,17 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         TextView libraryTitle = text("BIBLIOTECA", 12, MUTED, true);
         libraryTitle.setLetterSpacing(0.1f);
         libraryHeading.addView(libraryTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView libraryCount = text("0 ARQUIVOS", 10, ACCENT, true);
+        libraryCount = text("0 ARQUIVOS", 10, ACCENT, true);
         libraryHeading.addView(libraryCount);
         library.addView(libraryHeading);
-        TextView empty = text("Ainda está vazia", 19, Color.WHITE, true);
+        libraryEmpty = text("Ainda está vazia", 19, Color.WHITE, true);
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(-1, -2);
         emptyParams.topMargin = dp(10);
-        library.addView(empty, emptyParams);
-        TextView hint = text("Adicione um arquivo para conferir sua estrutura e seus metadados. A execução de jogos ainda não está disponível.", 13, MUTED, false);
+        library.addView(libraryEmpty, emptyParams);
+        libraryHint = text("Adicione um arquivo para conferir sua estrutura e seus metadados. A execução de jogos ainda não está disponível.", 13, MUTED, false);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
         hintParams.topMargin = dp(6);
-        library.addView(hint, hintParams);
+        library.addView(libraryHint, hintParams);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
         cardParams.bottomMargin = dp(14);
         page.addView(library, cardParams);
@@ -213,6 +216,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         scroll.setFillViewport(true);
         scroll.addView(page);
         setContentView(scroll);
+        String savedName = getPreferences(MODE_PRIVATE).getString("library_name", null);
+        if (savedName != null) {
+            libraryEmpty.setText(savedName);
+            libraryHint.setText("Último arquivo adicionado. Toque em Adicionar arquivo para importar outro.");
+            libraryCount.setText("1 ARQUIVO");
+            fileStatus.setText(savedName);
+        }
     }
 
     private String displayName(Uri uri) {
@@ -231,6 +241,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(intent, REQUEST_OPEN_FILE);
     }
 
@@ -243,6 +254,16 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String name = displayName(uri);
         String lower = name.toLowerCase(Locale.ROOT);
         fileStatus.setText(name);
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) { }
+        getPreferences(MODE_PRIVATE).edit()
+                .putString("library_name", name)
+                .putString("library_uri", uri.toString())
+                .apply();
+        libraryEmpty.setText(name);
+        libraryHint.setText("Arquivo salvo na biblioteca. A inspeção de conteúdo está disponível; a execução de jogos ainda está em desenvolvimento.");
+        libraryCount.setText("1 ARQUIVO");
         final boolean isNsp = lower.endsWith(".nsp");
         final boolean isXci = lower.endsWith(".xci");
         if (!isNsp && !isXci && !lower.endsWith(".nso")) {
