@@ -2,6 +2,7 @@
 #include "MemoryByteSource.hpp"
 #include "Sha256.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
