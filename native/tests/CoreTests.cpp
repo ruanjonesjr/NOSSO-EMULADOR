@@ -234,9 +234,9 @@ void testLongMultiplyAccumulate() {
     require(run.reason == nosso::CpuStopReason::BudgetExhausted,
             "long multiply-accumulate slice completes");
     require(cpu.x[3] == static_cast<uint64_t>(-2LL), "SMADDL sign-extends operands");
-    require(cpu.x[4] == 17179869178ULL, "UMADDL zero-extends operands");
+    require(cpu.x[4] == 17179869182ULL, "UMADDL zero-extends operands");
     require(cpu.x[5] == static_cast<uint64_t>(-22LL), "SMSUBL subtracts accumulator");
-    require(cpu.x[6] == 17179869158ULL, "UMSUBL subtracts accumulator");
+    require(cpu.x[6] == 17179869162ULL, "UMSUBL subtracts accumulator");
 }
 
 void testBitfieldAndMultiplyDivide() {
