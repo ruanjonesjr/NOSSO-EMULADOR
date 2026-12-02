@@ -64,6 +64,27 @@ void testImmediateOneIncrementAndControlPackets() {
     require(result.success, "END_PB_SEGMENT accepted");
 }
 
+
+void testSubchannelObjectBinding() {
+    nosso::GpuCommandProcessor gpu;
+    std::vector<nosso::GpuCommandProcessor::MethodWrite> writes;
+    gpu.setMethodHandler([&](const auto& write) {
+        writes.push_back(write);
+        return true;
+    });
+    const std::array<uint32_t, 4> stream{{
+        packet(1, 1, 3, 0), 0xB197U, // SET_OBJECT: bind Maxwell 3D class
+        packet(1, 1, 3, 0x20), 0x12345678U
+    }};
+    const auto result = gpu.submit(stream.data(), stream.size());
+    require(result.success && writes.size() == 2, "object binding stream accepted");
+    require(gpu.boundClass(3) == 0xB197U, "SET_OBJECT binds class to subchannel");
+    require(writes[0].classId == 0xB197U, "SET_OBJECT callback receives new class");
+    require(writes[1].classId == 0xB197U, "engine method callback receives bound class");
+    gpu.reset();
+    require(gpu.boundClass(3) == 0, "reset clears subchannel object bindings");
+}
+
 void testMalformedPacketsAndUnsupportedControls() {
     nosso::GpuCommandProcessor gpu;
     const std::array<uint32_t, 2> truncated{{
@@ -85,6 +106,7 @@ void testMalformedPacketsAndUnsupportedControls() {
 int main() {
     testIncrementingAndNonIncrementingMethods();
     testImmediateOneIncrementAndControlPackets();
+    testSubchannelObjectBinding();
     testMalformedPacketsAndUnsupportedControls();
     std::cout << "GPU FIFO_DMA command processor tests passed\n";
     return 0;
