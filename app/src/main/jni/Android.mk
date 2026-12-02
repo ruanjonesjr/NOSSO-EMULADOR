@@ -9,6 +9,7 @@ LOCAL_SRC_FILES := \
     ../../../../native/gpu/GpuCommandProcessor.cpp \
     ../../../../native/gpu/GpuAddressSpace.cpp \
     ../../../../native/gpu/GpuCommandQueue.cpp \
+    ../../../../native/gpu/Maxwell3DEngine.cpp \
     ../../../../native/core/EmulatorCore.cpp \
     ../../../../native/hle/HandleTable.cpp \
     ../../../../native/hle/KernelSync.cpp \
