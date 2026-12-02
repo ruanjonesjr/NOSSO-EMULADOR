@@ -1,0 +1,75 @@
+#include "Maxwell3DEngine.hpp"
+
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+
+namespace {
+void require(bool value, const char* message) {
+    if (!value) {
+        std::cerr << "FAIL: " << message << '\n';
+        std::exit(1);
+    }
+}
+uint32_t bits(float value) {
+    uint32_t result = 0;
+    std::memcpy(&result, &value, sizeof(result));
+    return result;
+}
+void testViewportAndScissor() {
+    nosso::Maxwell3DEngine engine;
+    const uint32_t cls = nosso::Maxwell3DEngine::ClassMaxwellB;
+    require(engine.handle({0, 0x0A00 / 4, bits(640.0f), cls}), "viewport scale X accepted");
+    require(engine.handle({0, 0x0A04 / 4, bits(360.0f), cls}), "viewport scale Y accepted");
+    require(engine.handle({0, 0x0A0C / 4, bits(640.0f), cls}), "viewport translate X accepted");
+    require(engine.handle({0, 0x0A10 / 4, bits(360.0f), cls}), "viewport translate Y accepted");
+    const auto& vp = engine.viewport();
+    require(vp.valid && vp.width == 1280.0f && vp.height == 720.0f,
+            "viewport scale converted to dimensions");
+    require(vp.x == 640.0f && vp.y == 360.0f, "viewport offset preserved");
+
+    require(engine.handle({0, 0x0E00 / 4, 1, cls}), "scissor enable accepted");
+    require(engine.handle({0, 0x0E04 / 4, (600U << 16U) | 10U, cls}),
+            "scissor horizontal accepted");
+    require(engine.handle({0, 0x0E08 / 4, (340U << 16U) | 20U, cls}),
+            "scissor vertical accepted");
+    const auto& sc = engine.scissor();
+    require(sc.valid && sc.enabled, "scissor enabled");
+    require(sc.x == 10 && sc.y == 20 && sc.width == 590 && sc.height == 320,
+            "scissor bounds decoded");
+}
+void testDrawClearAndClassFilter() {
+    nosso::Maxwell3DEngine engine;
+    uint32_t drawVertices = 0;
+    uint32_t clearMask = 0;
+    uint32_t clearTarget = 0;
+    engine.setDrawHandler([&](const auto& draw) { drawVertices = draw.vertexCount; });
+    engine.setClearHandler([&](const auto& clear) {
+        clearMask = clear.mask;
+        clearTarget = clear.colorTarget;
+    });
+
+    require(engine.handle({0, 0x0D78 / 4, 36, nosso::Maxwell3DEngine::ClassMaxwellB}),
+            "draw method accepted");
+    require(drawVertices == 36 && engine.drawCount() == 1,
+            "draw call emitted with exact vertex count");
+
+    const uint32_t clear = (2U << 6U) | 0x3FU;
+    require(engine.handle({0, 0x19D0 / 4, clear, nosso::Maxwell3DEngine::ClassMaxwellB}),
+            "clear method accepted");
+    require(clearMask == 0x3FU && clearTarget == 2 && engine.clearCount() == 1,
+            "clear flags and target decoded");
+
+    engine.handle({0, 0x0D78 / 4, 99, 0xA140});
+    require(drawVertices == 36, "non-3D class does not dispatch 3D draw");
+    engine.reset();
+    require(engine.drawCount() == 0 && engine.clearCount() == 0,
+            "reset clears engine counters");
+}
+}
+int main() {
+    testViewportAndScissor();
+    testDrawClearAndClassFilter();
+    std::cout << "Maxwell 3D engine tests passed\n";
+    return 0;
+}
