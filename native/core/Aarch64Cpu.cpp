@@ -673,6 +673,28 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return true;
     }
 
+    // Long integer multiply-add/subtract: SMADDL, SMSUBL, UMADDL and UMSUBL.
+    // The 32-bit operands are extended to 64 bits before multiplication.
+    if ((ins & 0x7F200000U) == 0x1B200000U) {
+        const bool subtract = ((ins >> 15) & 1U) != 0;
+        const bool isUnsigned = ((ins >> 23) & 1U) != 0;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t ra = static_cast<uint8_t>((ins >> 10) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        const uint32_t leftBits = rn == 31U ? 0U : static_cast<uint32_t>(x[rn]);
+        const uint32_t rightBits = rm == 31U ? 0U : static_cast<uint32_t>(x[rm]);
+        const int64_t leftSigned = static_cast<int32_t>(leftBits);
+        const int64_t rightSigned = static_cast<int32_t>(rightBits);
+        const uint64_t product = isUnsigned
+            ? static_cast<uint64_t>(leftBits) * static_cast<uint64_t>(rightBits)
+            : static_cast<uint64_t>(leftSigned * rightSigned);
+        const uint64_t addend = ra == 31U ? 0U : x[ra];
+        const uint64_t value = subtract ? product - addend : product + addend;
+        if (rd != 31U) x[rd] = value;
+        return true;
+    }
+
     // Integer multiply-add/subtract: MADD/MSUB (32- and 64-bit).
     if ((ins & 0x1F800000U) == 0x1B000000U) {
         const bool is64 = (ins >> 31) != 0;
