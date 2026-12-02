@@ -733,11 +733,11 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeInspectXciFd(
     size_t ncaCount = 0, otherCount = 0;
     uint64_t totalNcaBytes = 0;
     std::ostringstream out;
-    out << "XCI / HFS0 VALIDADO\\n";
-    out << "Partições raiz: " << image.partitions().size() << "\\n";
+    out << "XCI / HFS0 VALIDADO\n";
+    out << "Partições raiz: " << image.partitions().size() << "\n";
     for (const auto& partition : image.partitions())
-        out << "- partição " << partition.name << " (" << partition.size << " bytes)\\n";
-    out << "Arquivos na partição secure: " << image.secureEntries().size() << "\\n";
+        out << "- partição " << partition.name << " (" << partition.size << " bytes)\n";
+    out << "Arquivos na partição secure: " << image.secureEntries().size() << "\n";
     for (const auto& entry : image.secureEntries()) {
         std::string name = entry.name;
         std::transform(name.begin(), name.end(), name.begin(),
@@ -749,11 +749,11 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeInspectXciFd(
             ++otherCount;
         }
         if (image.secureEntries().size() <= 64)
-            out << "- " << entry.name << " (" << entry.size << " bytes)\\n";
+            out << "- " << entry.name << " (" << entry.size << " bytes)\n";
     }
-    out << "NCA: " << ncaCount << " | outros: " << otherCount << "\\n";
-    out << "Tamanho total de NCA: " << totalNcaBytes << " bytes\\n";
-    out << "Inventário estrutural: hashes não verificados, NCA criptografado não aberto e jogo não executado.";
+    out << "NCA: " << ncaCount << " | outros: " << otherCount << "\n";
+    out << "Tamanho total de NCA: " << totalNcaBytes << " bytes\n";
+    out << "Inventário estrutural: hashes HFS0 verificados; NCA criptografado não aberto e jogo não executado.";
     return respond(out.str());
 }
 
