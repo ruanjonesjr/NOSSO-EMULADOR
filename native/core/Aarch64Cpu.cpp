@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstring>
+#include <cmath>
 
 namespace nosso {
 namespace {
@@ -13,17 +14,19 @@ uint64_t signExtend(uint64_t value, unsigned bits) {
 
 void Aarch64Cpu::reset(uint64_t entryPoint, uint64_t stackPointer) noexcept {
     x.fill(0);
+    fp.fill(0);
     pc = entryPoint;
     sp = stackPointer;
     n = z = c = v = false;
 }
 
 CpuContext Aarch64Cpu::saveContext() const noexcept {
-    return CpuContext{x, pc, sp, n, z, c, v};
+    return CpuContext{x, fp, pc, sp, n, z, c, v};
 }
 
 void Aarch64Cpu::loadContext(const CpuContext& context) noexcept {
     x = context.x;
+    fp = context.fp;
     pc = context.pc;
     sp = context.sp;
     n = context.n;
@@ -55,6 +58,66 @@ bool Aarch64Cpu::conditionPassed(uint8_t condition) const noexcept {
 
 bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result) {
     const uint64_t instructionPc = pc - 4;
+    // Scalar floating-point arithmetic (S/D): FMUL, FDIV, FADD and FSUB.
+    if ((ins & 0xFF200C00U) == 0x1E200800U) {
+        const bool isDouble = ((ins >> 22) & 1U) != 0;
+        const unsigned operation = (ins >> 12) & 0xFU;
+        const uint8_t rm = static_cast<uint8_t>((ins >> 16) & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        const uint8_t rd = static_cast<uint8_t>(ins & 31U);
+        if (operation > 3U) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        if (isDouble) {
+            double left = 0.0, right = 0.0, value = 0.0;
+            std::memcpy(&left, &fp[rn], sizeof(left));
+            std::memcpy(&right, &fp[rm], sizeof(right));
+            switch (operation) {
+            case 0: value = left * right; break;
+            case 1: value = left / right; break;
+            case 2: value = left + right; break;
+            case 3: value = left - right; break;
+            }
+            std::memcpy(&fp[rd], &value, sizeof(value));
+        } else {
+            const uint32_t leftBits = static_cast<uint32_t>(fp[rn]);
+            const uint32_t rightBits = static_cast<uint32_t>(fp[rm]);
+            float left = 0.0F, right = 0.0F, value = 0.0F;
+            std::memcpy(&left, &leftBits, sizeof(left));
+            std::memcpy(&right, &rightBits, sizeof(right));
+            switch (operation) {
+            case 0: value = left * right; break;
+            case 1: value = left / right; break;
+            case 2: value = left + right; break;
+            case 3: value = left - right; break;
+            }
+            uint32_t valueBits = 0;
+            std::memcpy(&valueBits, &value, sizeof(valueBits));
+            fp[rd] = valueBits;
+        }
+        return true;
+    }
+
+    // FMOV between scalar FP and general-purpose registers (S/W and D/X).
+    if ((ins & 0xFFFFFC00U) == 0x1E260000U ||
+        (ins & 0xFFFFFC00U) == 0x1E270000U ||
+        (ins & 0xFFFFFC00U) == 0x9E660000U ||
+        (ins & 0xFFFFFC00U) == 0x9E670000U) {
+        const bool toGeneral = (ins & 0x00010000U) == 0;
+        const bool isDouble = (ins & 0x80000000U) != 0;
+        const uint8_t rt = static_cast<uint8_t>(ins & 31U);
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5) & 31U);
+        if (toGeneral) {
+            const uint64_t value = isDouble ? fp[rn] : static_cast<uint32_t>(fp[rn]);
+            if (rt != 31U) x[rt] = isDouble ? value : static_cast<uint32_t>(value);
+        } else {
+            fp[rt] = isDouble ? x[rn] : static_cast<uint32_t>(x[rn]);
+        }
+        return true;
+    }
+
     // NOP
     if (ins == 0xD503201FU) return true;
 
