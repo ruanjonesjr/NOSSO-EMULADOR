@@ -1,5 +1,6 @@
 #include "NcaHeader.hpp"
 #include "MemoryByteSource.hpp"
+#include "Sha256.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -25,6 +26,11 @@ std::vector<uint8_t> makeHeader() {
     put32(h,0x218,7); h[0x220]=1;
     put32(h,0x240,6); put32(h,0x244,12); // 0xC00..0x1800
     put32(h,0x250,12); put32(h,0x254,16); // 0x1800..0x2000
+    for (size_t i = 0; i < 2; ++i) {
+        const auto digest = nosso::fs::sha256(h.data() + 0x400 + i * 0x200, 0x200);
+        for (size_t j = 0; j < digest.size(); ++j)
+            h[0x280 + i * 0x20 + j] = digest[j];
+    }
     return h;
 }
 void valid() {
@@ -46,6 +52,9 @@ void invalid() {
     require(!nosso::fs::NcaHeader::parseDecrypted(*bytes,h.data(),h.size(),parsed),"reject reversed section");
     h=makeHeader(); put32(h,0x250,10); put32(h,0x254,16);
     require(!nosso::fs::NcaHeader::parseDecrypted(*bytes,h.data(),h.size(),parsed),"reject overlapping sections");
+    h=makeHeader(); h[0x400] ^= 1;
+    require(!nosso::fs::NcaHeader::parseDecrypted(*bytes,h.data(),h.size(),parsed),
+            "reject filesystem header with mismatched SHA-256 digest");
     h=makeHeader(); put64(h,0x208,0x1000);
     require(!nosso::fs::NcaHeader::parseDecrypted(*bytes,h.data(),h.size(),parsed),"reject invalid content size");
 }
