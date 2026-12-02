@@ -113,6 +113,21 @@ void testScalarFloatingPointCompare() {
     require(!greater.n && !greater.z && greater.c && !greater.v, "FCMP greater-than flags");
 }
 
+void testFloatingPointContextPersistence() {
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x12340000, 0xABC000);
+    cpu.fp[0] = 0x0123456789ABCDEFULL;
+    cpu.fp[31] = 0xFEDCBA9876543210ULL;
+    const auto saved = cpu.saveContext();
+    cpu.reset(0x2000, 0x3000);
+    cpu.loadContext(saved);
+    require(cpu.pc == 0x12340000 && cpu.sp == 0xABC000,
+            "CPU context restores control registers");
+    require(cpu.fp[0] == 0x0123456789ABCDEFULL &&
+            cpu.fp[31] == 0xFEDCBA9876543210ULL,
+            "CPU context restores scalar FP register bank");
+}
+
 void testMemoryPermissions() {
     nosso::GuestMemory memory;
     require(memory.map(0x1000, nosso::GuestMemory::PageSize,
@@ -361,6 +376,7 @@ int main() {
     testRegisterOffsetLoad();
     testConditionalSelectFamily();
     testScalarFloatingPoint();
+    testFloatingPointContextPersistence();
     testScalarFloatingPointCompare();
     testScalarFloatingPointLoadStore();
     std::cout << "All native core tests passed\n";
