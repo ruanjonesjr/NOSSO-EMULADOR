@@ -1,5 +1,6 @@
 #include "Hfs0Archive.hpp"
 #include "SubrangeByteSource.hpp"
+#include "Sha256.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -74,6 +75,15 @@ bool Hfs0Archive::open(std::shared_ptr<const ByteSource> source) {
         entry.size = fileSize;
         entry.hashedRegionSize = hashedRegionSize;
         entry.hashedRegionOffset = hashedRegionOffset;
+        // HFS0 stores SHA-256 over the selected region at entry offset + 0x28.
+        // A zero-sized region is intentionally treated as "no hash to verify".
+        if (hashedRegionSize != 0) {
+            std::vector<uint8_t> hashedData(hashedRegionSize);
+            if (!source->read(entry.offset + hashedRegionOffset,
+                              hashedData.data(), hashedData.size())) return false;
+            const auto digest = sha256(hashedData.data(), hashedData.size());
+            if (!std::equal(digest.begin(), digest.end(), item + 0x28)) return false;
+        }
         if (fileSize != 0) {
             const DataRange range{relativeOffset, relativeOffset + fileSize};
             for (const DataRange& previous : dataRanges) {
