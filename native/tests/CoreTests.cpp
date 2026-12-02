@@ -214,7 +214,7 @@ void testLongMultiplyAccumulate() {
     require(highCpu.x[10] == UINT64_MAX, "SMULH returns signed high half");
 
     nosso::GuestMemory memory;
-    require(memory.map(0x1800, nosso::GuestMemory::PageSize,
+    require(memory.map(0x1000, nosso::GuestMemory::PageSize,
                        nosso::MemoryPermission::ReadWrite), "map long multiply code");
     const std::array<uint32_t, 4> code{{
         0x9B210803U, // SMADDL X3, W0, W1, X2
@@ -222,11 +222,11 @@ void testLongMultiplyAccumulate() {
         0x9B218805U, // SMSUBL X5, W0, W1, X2
         0x9BA18806U  // UMSUBL X6, W0, W1, X2
     }};
-    require(memory.write(0x1800, code.data(), sizeof(code)), "write long multiply code");
-    require(memory.protect(0x1800, nosso::GuestMemory::PageSize,
+    require(memory.write(0x1000, code.data(), sizeof(code)), "write long multiply code");
+    require(memory.protect(0x1000, nosso::GuestMemory::PageSize,
                            nosso::MemoryPermission::ReadExecute), "protect long multiply code");
     nosso::Aarch64Cpu cpu;
-    cpu.reset(0x1800);
+    cpu.reset(0x1000);
     cpu.x[0] = 0xFFFFFFFDU; // -3 as a W register
     cpu.x[1] = 4U;
     cpu.x[2] = 10U;
