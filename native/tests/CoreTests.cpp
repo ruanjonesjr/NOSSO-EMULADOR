@@ -86,20 +86,20 @@ void testScalarFloatingPointLoadStore() {
 
 void testFloatingPointRegisterPairTransfers() {
     nosso::GuestMemory memory;
-    require(memory.map(0xD800, nosso::GuestMemory::PageSize,
+    require(memory.map(0xD000, nosso::GuestMemory::PageSize,
                        nosso::MemoryPermission::ReadWrite), "map FP pair code");
-    require(memory.map(0xE800, nosso::GuestMemory::PageSize,
+    require(memory.map(0xE000, nosso::GuestMemory::PageSize,
                        nosso::MemoryPermission::ReadWrite), "map FP pair data");
     const std::array<uint32_t, 2> code{{
         0x6D000440U, // STP D0, D1, [X2]
         0x6D400C44U  // LDP D4, D3, [X2]
     }};
-    require(memory.write(0xD800, code.data(), sizeof(code)), "write FP pair code");
-    require(memory.protect(0xD800, nosso::GuestMemory::PageSize,
+    require(memory.write(0xD000, code.data(), sizeof(code)), "write FP pair code");
+    require(memory.protect(0xD000, nosso::GuestMemory::PageSize,
                            nosso::MemoryPermission::ReadExecute), "protect FP pair code");
     nosso::Aarch64Cpu cpu;
-    cpu.reset(0xD800);
-    cpu.x[2] = 0xE800;
+    cpu.reset(0xD000);
+    cpu.x[2] = 0xE000;
     cpu.fp[0] = 0x0123456789ABCDEFULL;
     cpu.fp[1] = 0xFEDCBA9876543210ULL;
     const auto run = cpu.run(memory, code.size());
