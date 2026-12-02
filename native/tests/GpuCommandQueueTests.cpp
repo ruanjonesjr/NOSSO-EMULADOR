@@ -20,7 +20,7 @@ void testExecuteFromGpuMemory() {
                        nosso::GpuMemoryPermission::ReadWrite),
             "map GPU pushbuffer storage");
     const std::array<uint32_t, 3> pushbuffer{{
-        (2U << 16U) | 0x80U, 0x13572468U, 0x24681357U
+        (1U << 29U) | (2U << 16U) | 0x80U, 0x13572468U, 0x24681357U
     }};
     require(memory.write(0x80040, pushbuffer.data(), sizeof(pushbuffer)),
             "write pushbuffer to GPU memory");
