@@ -38,6 +38,29 @@ void testViewportAndScissor() {
     require(sc.x == 10 && sc.y == 20 && sc.width == 590 && sc.height == 320,
             "scissor bounds decoded");
 }
+
+void testDrawBeginEndDecoding() {
+    nosso::Maxwell3DEngine engine;
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    engine.setDrawHandler([&](const auto& draw) { captured = draw; });
+    const uint32_t command = (4U << 28U) | (36U << 16U) | 7U;
+    require(engine.handle({0, 0x1214 / 4, command,
+            nosso::Maxwell3DEngine::ClassMaxwellB}), "draw begin/end method accepted");
+    require(captured.primitive == nosso::Maxwell3DEngine::Primitive::Triangles,
+            "topology field maps to triangle list");
+    require(captured.firstVertex == 7 && captured.vertexCount == 36,
+            "first vertex and count decoded from their bit fields");
+    const uint32_t lines = (1U << 28U) | (12U << 16U) | 3U;
+    engine.handle({0, 0x1214 / 4, lines, nosso::Maxwell3DEngine::ClassMaxwellB});
+    require(captured.primitive == nosso::Maxwell3DEngine::Primitive::Lines &&
+            captured.firstVertex == 3 && captured.vertexCount == 12,
+            "line topology decoded");
+    const uint32_t reserved = (15U << 28U) | (3U << 16U);
+    require(!engine.handle({0, 0x1214 / 4, reserved,
+            nosso::Maxwell3DEngine::ClassMaxwellB}),
+            "unsupported topology rejected");
+}
+
 void testDrawClearAndClassFilter() {
     nosso::Maxwell3DEngine engine;
     uint32_t drawVertices = 0;
@@ -70,6 +93,7 @@ void testDrawClearAndClassFilter() {
 int main() {
     testViewportAndScissor();
     testDrawClearAndClassFilter();
+    testDrawBeginEndDecoding();
     std::cout << "Maxwell 3D engine tests passed\n";
     return 0;
 }
