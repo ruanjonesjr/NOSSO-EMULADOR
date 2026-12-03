@@ -50,7 +50,7 @@ void testGpuMemoryBudget() {
                         nosso::GpuMemoryPermission::ReadWrite), "reject GPU over-budget mapping");
     require(memory.mappingCount() == 1, "failed GPU allocation leaves mapping table unchanged");
     require(!memory.setMemoryLimit(nosso::GpuAddressSpace::PageSize / 2), "reject unaligned GPU budget");
-    require(!memory.setMemoryLimit(nosso::GpuAddressSpace::PageSize / 2), "reject budget below mapped bytes");
+    require(!memory.setMemoryLimit(0), "reject zero GPU memory budget");
     require(memory.unmap(0x80000, nosso::GpuAddressSpace::PageSize), "free GPU budget page");
     require(memory.availableBytes() == 2 * nosso::GpuAddressSpace::PageSize, "GPU budget recovered");
 }
