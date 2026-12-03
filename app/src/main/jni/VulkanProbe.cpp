@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <mutex>
 #include <cstdint>
 #include <cstring>
 #include <atomic>
@@ -37,6 +38,12 @@ VkSwapchainKHR swapchain = VK_NULL_HANDLE;
 VkRenderPass renderPass = VK_NULL_HANDLE;
 VkPipelineLayout graphicsPipelineLayout = VK_NULL_HANDLE;
 VkPipeline graphicsPipeline = VK_NULL_HANDLE;
+VkBuffer geometryBuffer = VK_NULL_HANDLE;
+VkDeviceMemory geometryMemory = VK_NULL_HANDLE;
+VkDeviceSize geometryCapacity = 4U * 1024U * 1024U;
+VkMemoryPropertyFlags geometryMemoryFlags = 0;
+std::mutex geometryMutex;
+std::vector<std::array<float, 4>> pendingGeometry;
 VkCommandPool commandPool = VK_NULL_HANDLE;
 VkSemaphore imageAvailable = VK_NULL_HANDLE;
 VkSemaphore renderFinished = VK_NULL_HANDLE;
@@ -115,6 +122,8 @@ void destroyBackend() {
         for (VkImageView item : imageViews)
             if (item != VK_NULL_HANDLE) vkDestroyImageView(device, item, nullptr);
         if (graphicsPipeline) vkDestroyPipeline(device, graphicsPipeline, nullptr);
+        if (geometryBuffer) vkDestroyBuffer(device, geometryBuffer, nullptr);
+        if (geometryMemory) vkFreeMemory(device, geometryMemory, nullptr);
         if (graphicsPipelineLayout) vkDestroyPipelineLayout(device, graphicsPipelineLayout, nullptr);
         if (renderPass) vkDestroyRenderPass(device, renderPass, nullptr);
         if (commandPool) vkDestroyCommandPool(device, commandPool, nullptr);
@@ -137,6 +146,10 @@ void destroyBackend() {
     renderPass = VK_NULL_HANDLE;
     graphicsPipelineLayout = VK_NULL_HANDLE;
     graphicsPipeline = VK_NULL_HANDLE;
+    geometryBuffer = VK_NULL_HANDLE;
+    geometryMemory = VK_NULL_HANDLE;
+    geometryMemoryFlags = 0;
+    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); }
     commandPool = VK_NULL_HANDLE;
     imageAvailable = VK_NULL_HANDLE;
     renderFinished = VK_NULL_HANDLE;
@@ -181,8 +194,21 @@ bool createGraphicsPipeline(std::string& error) {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
          VK_SHADER_STAGE_FRAGMENT_BIT, fragmentShader, "main", nullptr}
     };
+    VkVertexInputBindingDescription vertexBinding{};
+    vertexBinding.binding = 0;
+    vertexBinding.stride = sizeof(std::array<float, 4>);
+    vertexBinding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription positionAttribute{};
+    positionAttribute.location = 0;
+    positionAttribute.binding = 0;
+    positionAttribute.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    positionAttribute.offset = 0;
     VkPipelineVertexInputStateCreateInfo vertexInput{
         VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &vertexBinding;
+    vertexInput.vertexAttributeDescriptionCount = 1;
+    vertexInput.pVertexAttributeDescriptions = &positionAttribute;
     VkPipelineInputAssemblyStateCreateInfo assembly{
         VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -251,6 +277,49 @@ bool createGraphicsPipeline(std::string& error) {
     return true;
 }
 
+bool createGeometryBuffer(std::string& error) {
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = geometryCapacity;
+    bufferInfo.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkResult result = vkCreateBuffer(device, &bufferInfo, nullptr, &geometryBuffer);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateBuffer(geometry)", result);
+        return false;
+    }
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(device, geometryBuffer, &requirements);
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memoryProperties);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; ++i) {
+        if ((requirements.memoryTypeBits & (1U << i)) != 0 &&
+            (memoryProperties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0) {
+            memoryType = i;
+            geometryMemoryFlags = memoryProperties.memoryTypes[i].propertyFlags;
+            if ((geometryMemoryFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0) break;
+        }
+    }
+    if (memoryType == UINT32_MAX) {
+        error = "ERRO: GPU nao oferece memoria HOST_VISIBLE para vertices.";
+        return false;
+    }
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memoryType;
+    result = vkAllocateMemory(device, &allocation, nullptr, &geometryMemory);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkAllocateMemory(geometry)", result);
+        return false;
+    }
+    result = vkBindBufferMemory(device, geometryBuffer, geometryMemory, 0);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkBindBufferMemory(geometry)", result);
+        return false;
+    }
+    return true;
+}
+
 bool createFrameResources(std::string& error) {
     VkAttachmentDescription color{};
     color.format = swapchainFormat;
@@ -291,6 +360,7 @@ bool createFrameResources(std::string& error) {
         return false;
     }
     if (!createGraphicsPipeline(error)) return false;
+    if (!createGeometryBuffer(error)) return false;
 
     imageViews.resize(swapchainImages.size(), VK_NULL_HANDLE);
     framebuffers.resize(swapchainImages.size(), VK_NULL_HANDLE);
@@ -344,44 +414,7 @@ bool createFrameResources(std::string& error) {
         return false;
     }
 
-    for (size_t i = 0; i < commandBuffers.size(); ++i) {
-        VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
-        result = vkBeginCommandBuffer(commandBuffers[i], &beginInfo);
-        if (result != VK_SUCCESS) {
-            error = errorText("vkBeginCommandBuffer", result);
-            return false;
-        }
-
-        VkClearValue clear{};
-        clear.color = {{0.035f, 0.075f, 0.14f, 1.0f}};
-        VkRenderPassBeginInfo renderInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-        renderInfo.renderPass = renderPass;
-        renderInfo.framebuffer = framebuffers[i];
-        renderInfo.renderArea.extent = swapchainExtent;
-        renderInfo.clearValueCount = 1;
-        renderInfo.pClearValues = &clear;
-        vkCmdBeginRenderPass(commandBuffers[i], &renderInfo, VK_SUBPASS_CONTENTS_INLINE);
-        vkCmdBindPipeline(commandBuffers[i], VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          graphicsPipeline);
-        VkViewport viewport{};
-        viewport.width = static_cast<float>(swapchainExtent.width);
-        viewport.height = static_cast<float>(swapchainExtent.height);
-        viewport.minDepth = 0.0f;
-        viewport.maxDepth = 1.0f;
-        VkRect2D scissor{};
-        scissor.extent = swapchainExtent;
-        vkCmdSetViewport(commandBuffers[i], 0, 1, &viewport);
-        vkCmdSetScissor(commandBuffers[i], 0, 1, &scissor);
-        vkCmdDraw(commandBuffers[i], 3, 1, 0, 0);
-        vkCmdEndRenderPass(commandBuffers[i]);
-
-        result = vkEndCommandBuffer(commandBuffers[i]);
-        if (result != VK_SUCCESS) {
-            error = errorText("vkEndCommandBuffer", result);
-            return false;
-        }
-    }
+    // Record per acquired image in drawFrame: Maxwell produces geometry asynchronously.
 
     VkSemaphoreCreateInfo semaphoreInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     result = vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailable);
@@ -406,22 +439,83 @@ bool createFrameResources(std::string& error) {
 }
 
 std::string drawFrame() {
-    if (!device || !swapchain || !frameFence || commandBuffers.empty())
-        return "ERRO: backend Vulkan nao esta pronto.";
-
+    if (!device || !swapchain || !frameFence || commandBuffers.empty() ||
+        !geometryBuffer || !geometryMemory)
+        return "ERRO: backend Vulkan ou buffer de geometria nao esta pronto.";
     VkResult result = vkWaitForFences(device, 1, &frameFence, VK_TRUE, UINT64_MAX);
     if (result != VK_SUCCESS) return errorText("vkWaitForFences", result);
-
     uint32_t imageIndex = 0;
-    result = vkAcquireNextImageKHR(
-            device, swapchain, UINT64_MAX, imageAvailable, VK_NULL_HANDLE, &imageIndex);
+    result = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX,
+        imageAvailable, VK_NULL_HANDLE, &imageIndex);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
         return "SWAPCHAIN_OUT_OF_DATE: precisa recriar a Surface.";
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
         return errorText("vkAcquireNextImageKHR", result);
-    if (imageIndex >= commandBuffers.size())
-        return "ERRO: indice de imagem fora do command buffer.";
+    if (imageIndex >= commandBuffers.size() || imageIndex >= framebuffers.size())
+        return "ERRO: indice de imagem fora dos recursos de frame.";
 
+    std::vector<std::array<float, 4>> vertices;
+    {
+        std::lock_guard<std::mutex> lock(geometryMutex);
+        vertices = pendingGeometry;
+    }
+    if (vertices.size() > geometryCapacity / sizeof(vertices[0]) ||
+        vertices.size() > static_cast<std::size_t>(UINT32_MAX))
+        return "ERRO: pacote Maxwell excede o buffer de vertices Vulkan.";
+    if (!vertices.empty()) {
+        const VkDeviceSize bytes = vertices.size() * sizeof(vertices[0]);
+        void* mapped = nullptr;
+        result = vkMapMemory(device, geometryMemory, 0, geometryCapacity, 0, &mapped);
+        if (result != VK_SUCCESS) return errorText("vkMapMemory(geometry)", result);
+        std::memcpy(mapped, vertices.data(), static_cast<std::size_t>(bytes));
+        if ((geometryMemoryFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
+            VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+            range.memory = geometryMemory;
+            range.offset = 0;
+            range.size = VK_WHOLE_SIZE;
+            result = vkFlushMappedMemoryRanges(device, 1, &range);
+            if (result != VK_SUCCESS) {
+                vkUnmapMemory(device, geometryMemory);
+                return errorText("vkFlushMappedMemoryRanges(geometry)", result);
+            }
+        }
+        vkUnmapMemory(device, geometryMemory);
+    }
+
+    VkCommandBuffer command = commandBuffers[imageIndex];
+    result = vkResetCommandBuffer(command, 0);
+    if (result != VK_SUCCESS) return errorText("vkResetCommandBuffer", result);
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    result = vkBeginCommandBuffer(command, &begin);
+    if (result != VK_SUCCESS) return errorText("vkBeginCommandBuffer", result);
+    VkClearValue clear{};
+    clear.color = {{0.035f, 0.075f, 0.14f, 1.0f}};
+    VkRenderPassBeginInfo render{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    render.renderPass = renderPass;
+    render.framebuffer = framebuffers[imageIndex];
+    render.renderArea.extent = swapchainExtent;
+    render.clearValueCount = 1;
+    render.pClearValues = &clear;
+    vkCmdBeginRenderPass(command, &render, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline);
+    VkViewport viewport{};
+    viewport.width = static_cast<float>(swapchainExtent.width);
+    viewport.height = static_cast<float>(swapchainExtent.height);
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+    VkRect2D scissor{};
+    scissor.extent = swapchainExtent;
+    vkCmdSetViewport(command, 0, 1, &viewport);
+    vkCmdSetScissor(command, 0, 1, &scissor);
+    if (vertices.size() >= 3U && (vertices.size() % 3U) == 0U) {
+        const VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(command, 0, 1, &geometryBuffer, &offset);
+        vkCmdDraw(command, static_cast<uint32_t>(vertices.size()), 1, 0, 0);
+    }
+    vkCmdEndRenderPass(command);
+    result = vkEndCommandBuffer(command);
+    if (result != VK_SUCCESS) return errorText("vkEndCommandBuffer", result);
     result = vkResetFences(device, 1, &frameFence);
     if (result != VK_SUCCESS) return errorText("vkResetFences", result);
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -430,15 +524,11 @@ std::string drawFrame() {
     submit.pWaitSemaphores = &imageAvailable;
     submit.pWaitDstStageMask = &waitStage;
     submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &commandBuffers[imageIndex];
+    submit.pCommandBuffers = &command;
     submit.signalSemaphoreCount = 1;
     submit.pSignalSemaphores = &renderFinished;
-
     result = vkQueueSubmit(graphicsQueue, 1, &submit, frameFence);
     if (result != VK_SUCCESS) {
-        // A failed submit cannot be relied upon to signal the reset fence.
-        // Replace it with a signaled fence so a later frame never waits
-        // forever on work that was not accepted by the queue.
         vkDestroyFence(device, frameFence, nullptr);
         frameFence = VK_NULL_HANDLE;
         VkFenceCreateInfo recoveryInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
@@ -447,7 +537,6 @@ std::string drawFrame() {
         if (recovery != VK_SUCCESS) frameFence = VK_NULL_HANDLE;
         return errorText("vkQueueSubmit", result);
     }
-
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     present.waitSemaphoreCount = 1;
     present.pWaitSemaphores = &renderFinished;
@@ -458,14 +547,23 @@ std::string drawFrame() {
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         return "FRAME_PRESENTADO_COM_AVISO: swapchain precisa ser recriado.";
     if (result != VK_SUCCESS) return errorText("vkQueuePresentKHR", result);
-    return "FRAME_OK: imagem limpa, submetida e apresentada pelo Vulkan.";
-}
+    return vertices.empty()
+        ? "FRAME_OK: Vulkan apresentou frame; aguardando geometria Maxwell."
+        : "FRAME_OK: geometria Maxwell enviada ao vertex buffer e desenhada pelo Vulkan.";
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         JNIEnv* env, jclass, jobject javaSurface) {
     destroyBackend();
+    maxwellGpuRuntime.setDrawHandler([](const nosso::Maxwell3DEngine::DrawCommand& command) {
+        if (!command.renderPacketValid ||
+            command.renderPrimitive != nosso::Maxwell3DEngine::Primitive::Triangles ||
+            command.renderPositions.size() < 3U ||
+            (command.renderPositions.size() % 3U) != 0U) return;
+        std::lock_guard<std::mutex> lock(geometryMutex);
+        pendingGeometry = command.renderPositions;
+    });
     nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
     if (!nativeWindow) {
         const std::string message = "ERRO: ANativeWindow_fromSurface retornou nulo.";
