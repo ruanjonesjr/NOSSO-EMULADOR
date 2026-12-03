@@ -9,6 +9,7 @@ constexpr uint16_t MethodViewportBase = 0x0A00 / 4;
 constexpr uint16_t MethodScissorBase = 0x0E00 / 4;
 constexpr uint16_t MethodDrawVertexArray = 0x0D78 / 4;
 constexpr uint16_t MethodDrawVertexArrayBeginEnd = 0x1214 / 4;
+constexpr uint16_t MethodIndexBufferA = 0x17C8 / 4;
 constexpr uint16_t MethodDrawIndex32 = 0x17E4 / 4;
 constexpr uint16_t MethodDrawIndex16 = 0x17E8 / 4;
 constexpr uint16_t MethodDrawIndex8 = 0x17EC / 4;
@@ -21,6 +22,7 @@ void Maxwell3DEngine::reset() noexcept {
     registers_.fill(0);
     viewports_.fill({});
     scissors_.fill({});
+    indexBuffer_ = {};
     drawCount_ = 0;
     clearCount_ = 0;
     ignoredMethodCount_ = 0;
@@ -69,6 +71,38 @@ void Maxwell3DEngine::updateViewport(uint16_t method, uint32_t value) {
     vp.valid = true;
 }
 
+void Maxwell3DEngine::updateIndexBuffer(uint16_t method, uint32_t value) {
+    if (method < MethodIndexBufferA || method > (0x17DC / 4)) return;
+    switch (method - MethodIndexBufferA) {
+        case 0:
+            indexBuffer_.address = (indexBuffer_.address & 0xFFFFFFFFULL) |
+                (static_cast<uint64_t>(value & 0xFFU) << 32U);
+            break;
+        case 1:
+            indexBuffer_.address = (indexBuffer_.address & 0xFF00000000ULL) | value;
+            break;
+        case 2:
+            indexBuffer_.limitAddress = (indexBuffer_.limitAddress & 0xFFFFFFFFULL) |
+                (static_cast<uint64_t>(value & 0xFFU) << 32U);
+            break;
+        case 3:
+            indexBuffer_.limitAddress = (indexBuffer_.limitAddress & 0xFF00000000ULL) | value;
+            break;
+        case 4:
+            if ((value & 3U) == 0) indexBuffer_.type = IndexType::UInt8;
+            else if ((value & 3U) == 1) indexBuffer_.type = IndexType::UInt16;
+            else if ((value & 3U) == 2) indexBuffer_.type = IndexType::UInt32;
+            else indexBuffer_.type = IndexType::None;
+            break;
+        case 5:
+            indexBuffer_.first = value;
+            break;
+        default: break;
+    }
+    indexBuffer_.valid = indexBuffer_.type != IndexType::None &&
+        indexBuffer_.address != 0 && indexBuffer_.limitAddress >= indexBuffer_.address;
+}
+
 void Maxwell3DEngine::updateScissor(uint16_t method, uint32_t value) {
     if (method < MethodScissorBase) return;
     const uint16_t relative = method - MethodScissorBase;
@@ -114,6 +148,11 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         return true;
     }
 
+    if (write.method >= MethodIndexBufferA && write.method <= (0x17DC / 4)) {
+        updateIndexBuffer(write.method, write.value);
+        return true;
+    }
+
     if (write.method >= MethodScissorBase &&
         write.method < MethodScissorBase + 16 * 4) {
         updateScissor(write.method, write.value);
@@ -145,6 +184,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         if (command.vertexCount == 0) return true;
         command.viewport = viewports_[0];
         command.scissor = scissors_[0];
+        command.indexBuffer = indexBuffer_;
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;
@@ -170,6 +210,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         if (command.vertexCount == 0) return true;
         command.viewport = viewports_[0];
         command.scissor = scissors_[0];
+        command.indexBuffer = indexBuffer_;
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;
@@ -182,6 +223,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         if (command.vertexCount == 0) return true;
         command.viewport = viewports_[0];
         command.scissor = scissors_[0];
+        command.indexBuffer = indexBuffer_;
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;
