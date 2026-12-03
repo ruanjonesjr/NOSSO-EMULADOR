@@ -135,6 +135,8 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
                 return false;
         }
         if (command.vertexCount == 0) return true;
+        command.viewport = viewports_[0];
+        command.scissor = scissors_[0];
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;
@@ -145,6 +147,8 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         DrawCommand command{};
         command.vertexCount = write.value;
         if (command.vertexCount == 0) return true;
+        command.viewport = viewports_[0];
+        command.scissor = scissors_[0];
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;
