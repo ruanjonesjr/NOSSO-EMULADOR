@@ -56,7 +56,8 @@ bool Aarch64Cpu::conditionPassed(uint8_t condition) const noexcept {
     }
 }
 
-bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result) {
+bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result,
+                         const SupervisorCallHandler* supervisorCallHandler) {
     const uint64_t instructionPc = pc - 4;
     // Scalar floating-point arithmetic (S/D): FMUL, FDIV, FADD and FSUB.
     if ((ins & 0xFF200C00U) == 0x1E200800U) {
@@ -153,10 +154,19 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
     // NOP
     if (ins == 0xD503201FU) return true;
 
-    // SVC #imm16: stop the current slice and hand the exception to HLE.
+    // SVC #imm16: offer the trap to HLE. A handled call restores the
+    // possibly modified guest context and resumes at the instruction after SVC.
     if ((ins & 0xFFE0001FU) == 0xD4000001U) {
+        const uint32_t svcId = (ins >> 5) & 0xFFFFU;
+        if (supervisorCallHandler != nullptr && *supervisorCallHandler) {
+            CpuContext context = saveContext();
+            if ((*supervisorCallHandler)(svcId, context)) {
+                loadContext(context);
+                return true;
+            }
+        }
         result.reason = CpuStopReason::SupervisorCall;
-        result.exceptionCode = (ins >> 5) & 0xFFFFU;
+        result.exceptionCode = svcId;
         return false;
     }
 
@@ -1213,6 +1223,11 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
 }
 
 CpuRunResult Aarch64Cpu::run(GuestMemory& memory, uint64_t instructionBudget) {
+    return run(memory, instructionBudget, SupervisorCallHandler{});
+}
+
+CpuRunResult Aarch64Cpu::run(GuestMemory& memory, uint64_t instructionBudget,
+                             const SupervisorCallHandler& supervisorCallHandler) {
     CpuRunResult result{};
     while (result.instructions < instructionBudget) {
         uint32_t instruction = 0;
@@ -1222,7 +1237,7 @@ CpuRunResult Aarch64Cpu::run(GuestMemory& memory, uint64_t instructionBudget) {
             return result;
         }
         pc += 4;
-        if (!execute(instruction, memory, result)) {
+        if (!execute(instruction, memory, result, &supervisorCallHandler)) {
             ++result.instructions;
             return result;
         }

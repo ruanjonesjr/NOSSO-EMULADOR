@@ -436,10 +436,68 @@ void testLiteralLoad() {
     require(run.reason == nosso::CpuStopReason::BudgetExhausted, "literal load completes");
     require(cpu.x[5] == 0xA1B2C3D4U, "LDR literal result");
 }
+
+void testSupervisorCallHleDispatchAndResume() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x11000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map SVC dispatch code");
+    const std::array<uint32_t, 3> code{{
+        0xD4000841U, // SVC #0x42
+        0xD28000E0U, // MOVZ X0, #7
+        0xD503201FU  // NOP
+    }};
+    require(memory.write(0x11000, code.data(), sizeof(code)), "write SVC dispatch code");
+    require(memory.protect(0x11000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect SVC dispatch code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x11000, 0x18000);
+    cpu.x[0] = 0x111U;
+    bool dispatched = false;
+    uint32_t observedSvc = 0;
+    const auto handler = [&dispatched, &observedSvc](uint32_t svcId,
+                                                     nosso::CpuContext& context) {
+        dispatched = true;
+        observedSvc = svcId;
+        context.x[0] = 0xABCDEFU;
+        context.x[1] = 0x123456U;
+        return true;
+    };
+    const auto run = cpu.run(memory, code.size(), handler);
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "handled SVC resumes guest execution");
+    require(run.instructions == code.size(), "handled SVC counts as one guest instruction");
+    require(dispatched && observedSvc == 0x42U, "SVC immediate reaches HLE handler");
+    require(cpu.x[0] == 7U && cpu.x[1] == 0x123456U,
+            "guest resumes with HLE context changes");
+    require(cpu.pc == 0x11000U + sizeof(code), "SVC resume preserves next guest PC");
+}
+
+void testSupervisorCallFallbackRemainsVisible() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x12000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map unhandled SVC code");
+    const uint32_t svc = 0xD4000001U | (0x123U << 5U);
+    require(memory.write(0x12000, &svc, sizeof(svc)), "write unhandled SVC");
+    require(memory.protect(0x12000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect unhandled SVC");
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x12000);
+    const auto run = cpu.run(memory, 1, [](uint32_t, nosso::CpuContext&) {
+        return false;
+    });
+    require(run.reason == nosso::CpuStopReason::SupervisorCall,
+            "unhandled SVC still exits to outer kernel loop");
+    require(run.exceptionCode == 0x123U, "unhandled SVC preserves call identifier");
+    require(run.instructions == 1U, "unhandled SVC instruction is accounted");
+}
+
 }
 
 int main() {
     testMemoryPermissions();
+    testSupervisorCallHleDispatchAndResume();
+    testSupervisorCallFallbackRemainsVisible();
     testIntegerExecution();
     testLongMultiplyAccumulate();
     testBitfieldAndMultiplyDivide();
