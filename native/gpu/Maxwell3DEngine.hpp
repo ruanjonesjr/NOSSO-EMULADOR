@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace nosso {
 
@@ -53,6 +54,7 @@ public:
         IndexBuffer indexBuffer{};
         uint64_t indexByteOffset{0};
         uint64_t indexByteSize{0};
+        std::vector<uint8_t> indexData{};
     };
     struct ClearCommand {
         uint32_t mask{0};
