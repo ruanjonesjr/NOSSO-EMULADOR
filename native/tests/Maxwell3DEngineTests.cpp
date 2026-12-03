@@ -64,9 +64,10 @@ void testDrawBeginEndDecoding() {
 void testDrawClearAndClassFilter() {
     nosso::Maxwell3DEngine engine;
     uint32_t drawVertices = 0;
+    nosso::Maxwell3DEngine::DrawCommand captured{};
     uint32_t clearMask = 0;
     uint32_t clearTarget = 0;
-    engine.setDrawHandler([&](const auto& draw) { drawVertices = draw.vertexCount; });
+    engine.setDrawHandler([&](const auto& draw) { drawVertices = draw.vertexCount; captured = draw; });
     engine.setClearHandler([&](const auto& clear) {
         clearMask = clear.mask;
         clearTarget = clear.colorTarget;
