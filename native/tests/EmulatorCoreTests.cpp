@@ -35,6 +35,14 @@ void testCoreSvcExecutionAndGuestMemory() {
     auto process = core.findProcess(core.mainProcessId());
     require(process && process->protectMemory(0x10000, 0x1000,
                     nosso::MemoryPermission::ReadExecute), "protect guest code RX");
+    uint32_t firstInstruction = 0;
+    require(process->readMemory(0x10000, &firstInstruction, sizeof(firstInstruction)),
+            "RX guest page remains readable");
+    const uint8_t forbiddenWrite = 0;
+    require(!process->writeMemory(0x10000, &forbiddenWrite, sizeof(forbiddenWrite)),
+            "RX guest page rejects writes");
+    require(!process->readMemory(0x21000, &firstInstruction, sizeof(firstInstruction)),
+            "unmapped memory is not readable");
     require(core.registerSvc(0x42U, [](nosso::hle::SvcContext& context) {
         context.x[0] = 0x123456789ABCDEF0ULL;
         return nosso::hle::SvcResult::Handled;

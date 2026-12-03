@@ -1098,6 +1098,10 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeCpuSelfTest(JNIEnv* env, j
     out << "SVC 0x42: " << (svc.reason == nosso::CpuStopReason::SupervisorCall
             ? "despachado e retornou" : "falhou") << "\n";
     out << "Memoria convidada: " << (memoryOk ? "leitura valida" : "falha") << "\n";
+    out << "Memoria mapeada: " << std::dec << process->mappedBytes() / 1024U
+        << " KiB | handles: " << process->handleCount() << "\n";
+    out << "Threads do scheduler: " << core.scheduler().threadCount()
+        << " | ativas: " << core.scheduler().liveThreadCount() << "\n";
     out << "Retorno HLE em X0 -> STR: 0x" << std::hex << returnedValue << "\n";
     out << "Escopo: autoteste sintetico do nucleo; nao representa compatibilidade com jogos.";
     core.shutdown();
