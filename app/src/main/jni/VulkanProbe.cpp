@@ -25,6 +25,7 @@
 #include "../../../../native/fs/Hfs0Archive.hpp"
 #include "../../../../native/fs/XciImage.hpp"
 #include "../../../../native/fs/FileDescriptorByteSource.hpp"
+#include "../../../../native/gpu/MaxwellGpu.hpp"
 
 namespace {
 VkInstance instance = VK_NULL_HANDLE;
@@ -51,6 +52,7 @@ std::vector<VkFramebuffer> framebuffers;
 std::vector<VkCommandBuffer> commandBuffers;
 std::string gpuName;
 nosso::EmulatorCore guestCore;
+nosso::MaxwellGpu maxwellGpuRuntime;
 std::atomic<bool> guestExecutionRunning{false};
 std::thread guestExecutionThread;
 
@@ -719,6 +721,40 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     out << "Present mode: "
         << (presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "FIFO") << "\n";
     out << firstFrame;
+    const std::string message = out.str();
+    return env->NewStringUTF(message.c_str());
+}
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeGpuSelfTest(JNIEnv* env, jclass) {
+    maxwellGpuRuntime.reset();
+    constexpr uint64_t pushbufferAddress = 0x10000;
+    if (!maxwellGpuRuntime.mapPushbuffer(pushbufferAddress, 0x1000)) {
+        return env->NewStringUTF("MAXWELL_FIFO_ERRO: falha ao mapear pushbuffer.");
+    }
+    const auto packet = [](uint32_t opcode, uint32_t count,
+                           uint32_t subchannel, uint32_t method) {
+        return (opcode << 29U) | (count << 16U) | (subchannel << 13U) | method;
+    };
+    const uint32_t draw = (4U << 28U) | (3U << 16U);
+    const std::array<uint32_t, 4> words{{
+        packet(1, 1, 0, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
+        packet(1, 1, 0, 0x1214 / 4), draw
+    }};
+    if (!maxwellGpuRuntime.writePushbuffer(pushbufferAddress, words.data(), words.size())) {
+        return env->NewStringUTF("MAXWELL_FIFO_ERRO: falha ao escrever pushbuffer.");
+    }
+    const auto result = maxwellGpuRuntime.submit(pushbufferAddress, words.size());
+    std::ostringstream out;
+    if (!result.success || result.drawCount != 1) {
+        out << "MAXWELL_FIFO_ERRO: "
+            << (result.error ? result.error : "comando de desenho nao chegou ao motor");
+    } else {
+        out << "MAXWELL_FIFO_OK: " << result.packets << " pacotes, "
+            << result.methods << " metodos, " << result.drawCount
+            << " draw encaminhado ao Maxwell 3D (teste sintetico).";
+    }
     const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
 }
