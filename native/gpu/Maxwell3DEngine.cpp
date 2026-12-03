@@ -103,6 +103,34 @@ void Maxwell3DEngine::updateIndexBuffer(uint16_t method, uint32_t value) {
         indexBuffer_.address != 0 && indexBuffer_.limitAddress >= indexBuffer_.address;
 }
 
+bool Maxwell3DEngine::resolveIndexRange(DrawCommand& command) const noexcept {
+    if (!command.indexed || !command.indexBuffer.valid)
+        return false;
+
+    uint64_t elementSize = 0;
+    switch (command.indexType) {
+        case IndexType::UInt8: elementSize = 1; break;
+        case IndexType::UInt16: elementSize = 2; break;
+        case IndexType::UInt32: elementSize = 4; break;
+        case IndexType::None: return false;
+    }
+
+    const uint64_t bufferSize =
+        command.indexBuffer.limitAddress - command.indexBuffer.address;
+    const uint64_t first = command.firstIndex;
+    const uint64_t count = command.vertexCount;
+    if (first > UINT64_MAX / elementSize ||
+        count > UINT64_MAX / elementSize)
+        return false;
+
+    command.indexByteOffset = first * elementSize;
+    command.indexByteSize = count * elementSize;
+    if (command.indexByteOffset > bufferSize ||
+        command.indexByteSize > bufferSize - command.indexByteOffset)
+        return false;
+    return true;
+}
+
 void Maxwell3DEngine::updateScissor(uint16_t method, uint32_t value) {
     if (method < MethodScissorBase) return;
     const uint16_t relative = method - MethodScissorBase;
@@ -185,6 +213,10 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         command.viewport = viewports_[0];
         command.scissor = scissors_[0];
         command.indexBuffer = indexBuffer_;
+        if (!resolveIndexRange(command)) {
+            ++ignoredMethodCount_;
+            return false;
+        }
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;
