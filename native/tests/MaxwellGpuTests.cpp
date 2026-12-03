@@ -39,6 +39,44 @@ void testPushbufferToMaxwellDraw() {
     require(gpu.processor().boundClass(2) == nosso::Maxwell3DEngine::ClassMaxwellB,
             "subchannel binding retained by integrated processor");
 }
+
+void testIndexedDrawFetchesGpuMemory() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t push = 0x10000;
+    constexpr uint64_t indices = 0x20000;
+    require(gpu.mapPushbuffer(push, 0x1000), "indexed pushbuffer mapped");
+    require(gpu.mapPushbuffer(indices, 0x1000), "index storage mapped");
+    const std::array<uint32_t, 2> indexWords{{0x00020001U, 0x00000000U}};
+    require(gpu.writePushbuffer(indices, indexWords.data(), indexWords.size()),
+            "index bytes written to GPU memory");
+
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    gpu.setDrawHandler([&](const auto& command) { captured = command; });
+    const std::array<uint32_t, 12> words{{
+        packet(1, 1, 0, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
+        packet(1, 6, 0, 0x17C8 / 4),
+        0, static_cast<uint32_t>(indices), 0,
+        static_cast<uint32_t>(indices + 16), 1, 0,
+        packet(1, 1, 0, 0x17E8 / 4),
+        (4U << 28U) | (3U << 16U)
+    }};
+    // The final packet has one header and one payload; keep the stream length exact.
+    const std::array<uint32_t, 11> stream{{
+        words[0], words[1], words[2], words[3], words[4], words[5],
+        words[6], words[7], words[8], words[9], words[10]
+    }};
+    require(gpu.writePushbuffer(push, stream.data(), stream.size()),
+            "indexed commands written");
+    const auto result = gpu.submit(push, stream.size());
+    require(result.success && result.drawCount == 1,
+            "indexed Maxwell draw submitted");
+    require(captured.indexed && captured.indexData.size() == 6,
+            "index bytes fetched from GPU address space");
+    require(captured.indexData[0] == 1 && captured.indexData[1] == 0 &&
+            captured.indexData[2] == 2 && captured.indexData[3] == 0,
+            "fetched index data preserves GPU memory byte order");
+}
+
 void testInvalidGpuAddressAndReset() {
     nosso::MaxwellGpu gpu;
     const auto fault = gpu.submit(0xDEAD0000, 4);
@@ -55,6 +93,7 @@ void testInvalidGpuAddressAndReset() {
 }
 int main() {
     testPushbufferToMaxwellDraw();
+    testIndexedDrawFetchesGpuMemory();
     testInvalidGpuAddressAndReset();
     std::cout << "Integrated Maxwell GPU tests passed\n";
     return 0;
