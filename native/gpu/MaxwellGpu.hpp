@@ -44,7 +44,8 @@ private:
     GpuAddressSpace addressSpace_;
     GpuCommandProcessor processor_;
     GpuCommandQueue queue_;
-    Maxwell3DEngine engine_;\n    DrawHandler drawHandler_{};
+    Maxwell3DEngine engine_;
+    DrawHandler drawHandler_{};
 };
 
 } // namespace nosso
