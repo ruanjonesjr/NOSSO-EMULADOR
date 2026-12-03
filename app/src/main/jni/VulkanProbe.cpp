@@ -70,9 +70,11 @@ std::string gpuName;
 nosso::EmulatorCore guestCore;
 nosso::MaxwellGpu maxwellGpuRuntime;
 std::atomic<bool> guestExecutionRunning{false};
+std::atomic<bool> guestExecutionPaused{false};
 std::thread guestExecutionThread;
 
 void stopGuestExecution() {
+    guestExecutionPaused.store(false, std::memory_order_release);
     guestExecutionRunning.store(false, std::memory_order_release);
     if (guestExecutionThread.joinable() &&
         guestExecutionThread.get_id() != std::this_thread::get_id()) {
@@ -82,10 +84,15 @@ void stopGuestExecution() {
 
 bool startGuestExecution() {
     stopGuestExecution();
+    guestExecutionPaused.store(false, std::memory_order_release);
     guestExecutionRunning.store(true, std::memory_order_release);
     try {
         guestExecutionThread = std::thread([] {
             while (guestExecutionRunning.load(std::memory_order_acquire)) {
+                if (guestExecutionPaused.load(std::memory_order_acquire)) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    continue;
+                }
                 const auto result = guestCore.runSlice(20000);
                 if (guestCore.state() == nosso::CoreState::Faulted ||
                     guestCore.state() == nosso::CoreState::Stopped ||
@@ -1045,6 +1052,31 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     return env->NewStringUTF(message.c_str());
 }
 
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativePauseGuestExecution(JNIEnv*, jclass) {
+    if (!guestExecutionRunning.load(std::memory_order_acquire)) return JNI_FALSE;
+    guestExecutionPaused.store(true, std::memory_order_release);
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeResumeGuestExecution(JNIEnv*, jclass) {
+    if (!guestExecutionRunning.load(std::memory_order_acquire) ||
+        !guestExecutionPaused.load(std::memory_order_acquire)) return JNI_FALSE;
+    guestExecutionPaused.store(false, std::memory_order_release);
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeIsGuestExecutionRunning(JNIEnv*, jclass) {
+    return guestExecutionRunning.load(std::memory_order_acquire) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeIsGuestExecutionPaused(JNIEnv*, jclass) {
+    return guestExecutionPaused.load(std::memory_order_acquire) ? JNI_TRUE : JNI_FALSE;
+}
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeCpuSelfTest(JNIEnv* env, jclass) {

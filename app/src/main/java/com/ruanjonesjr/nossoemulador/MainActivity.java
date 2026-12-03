@@ -41,6 +41,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private TextView status;
     private TextView gpuStatus;
     private TextView cpuStatus;
+    private Button pauseCpuButton;
+    private Button resumeCpuButton;
     private TextView fileStatus;
     private TextView libraryEmpty;
     private TextView libraryHint;
@@ -54,6 +56,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native String nativeRender();
     private static native String nativeGpuSelfTest();
     private static native String nativeCpuSelfTest();
+    private static native boolean nativePauseGuestExecution();
+    private static native boolean nativeResumeGuestExecution();
+    private static native boolean nativeIsGuestExecutionRunning();
+    private static native boolean nativeIsGuestExecutionPaused();
     private static native String nativeLoadNso(byte[] data);
     private static native String nativeInspectNspFd(int fd, long size);
     private static native String nativeInspectXciFd(int fd, long size);
@@ -239,6 +245,41 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         LinearLayout.LayoutParams displayParams = new LinearLayout.LayoutParams(-1, -2);
         page.addView(display, displayParams);
 
+        LinearLayout cpuControls = panel();
+        LinearLayout.LayoutParams cpuControlsParams = new LinearLayout.LayoutParams(-1, -2);
+        cpuControlsParams.topMargin = dp(12);
+        page.addView(cpuControls, cpuControlsParams);
+        cpuControls.addView(text("CONTROLE DA CPU CONVIDADA", 11, MUTED, true));
+        LinearLayout cpuControlRow = new LinearLayout(this);
+        cpuControlRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cpuControlRowParams = new LinearLayout.LayoutParams(-1, -2);
+        cpuControlRowParams.topMargin = dp(9);
+        cpuControls.addView(cpuControlRow, cpuControlRowParams);
+        pauseCpuButton = actionButton("Pausar", false, () -> {
+            if (nativePauseGuestExecution()) {
+                pauseCpuButton.setEnabled(false);
+                resumeCpuButton.setEnabled(true);
+                status.setText("CPU convidada pausada");
+            } else {
+                status.setText("Não há execução convidada ativa para pausar");
+            }
+        });
+        resumeCpuButton = actionButton("Retomar", true, () -> {
+            if (nativeResumeGuestExecution()) {
+                pauseCpuButton.setEnabled(true);
+                resumeCpuButton.setEnabled(false);
+                status.setText("CPU convidada retomada");
+            } else {
+                status.setText("Não há execução convidada pausada para retomar");
+            }
+        });
+        pauseCpuButton.setEnabled(false);
+        resumeCpuButton.setEnabled(false);
+        cpuControlRow.addView(pauseCpuButton, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams resumeParams = new LinearLayout.LayoutParams(0, dp(48), 1);
+        resumeParams.leftMargin = dp(8);
+        cpuControlRow.addView(resumeCpuButton, resumeParams);
+
         LinearLayout bottom = panel();
         LinearLayout.LayoutParams bottomParams = new LinearLayout.LayoutParams(-1, -2);
         bottomParams.topMargin = dp(14);
@@ -361,6 +402,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             runOnUiThread(() -> {
                 progress.setVisibility(View.GONE);
                 status.setText(result);
+                boolean running = result.startsWith("NSO_CARREGADO") &&
+                        nativeIsGuestExecutionRunning();
+                pauseCpuButton.setEnabled(running && !nativeIsGuestExecutionPaused());
+                resumeCpuButton.setEnabled(running && nativeIsGuestExecutionPaused());
             });
         });
     }
