@@ -149,6 +149,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         heroParams.bottomMargin = dp(14);
         page.addView(hero, heroParams);
 
+        Button settingsButton = actionButton("⚙  Configurações de CPU e gráficos", false,
+                () -> startActivity(new Intent(this, SettingsActivity.class)));
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(-1, dp(48));
+        settingsParams.bottomMargin = dp(14);
+        page.addView(settingsButton, settingsParams);
+
         LinearLayout library = panel();
         LinearLayout libraryHeading = new LinearLayout(this);
         libraryHeading.setGravity(Gravity.CENTER_VERTICAL);
