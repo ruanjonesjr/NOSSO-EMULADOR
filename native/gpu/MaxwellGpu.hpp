@@ -4,6 +4,7 @@
 #include "GpuCommandQueue.hpp"
 #include "Maxwell3DEngine.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
