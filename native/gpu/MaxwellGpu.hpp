@@ -3,6 +3,7 @@
 #include "GpuAddressSpace.hpp"
 #include "GpuCommandQueue.hpp"
 #include "Maxwell3DEngine.hpp"
+#include "MaxwellSoftwareRasterizer.hpp"
 
 #include <array>
 #include <cstddef>
@@ -32,6 +33,9 @@ public:
     void reset() noexcept;
     void setDrawHandler(DrawHandler handler);
     void setClearHandler(ClearHandler handler);
+    bool configureSoftwareFramebuffer(uint32_t width, uint32_t height) noexcept;
+    void clearSoftwareFramebuffer(uint32_t rgba = 0xFF000000U, float depth = 1.0f) noexcept;
+    const MaxwellSoftwareRasterizer& softwareRasterizer() const noexcept { return rasterizer_; }
 
     bool mapPushbuffer(uint64_t gpuAddress, std::size_t byteSize);
     bool writePushbuffer(uint64_t gpuAddress, const uint32_t* words,
@@ -61,6 +65,7 @@ private:
     GpuCommandProcessor processor_;
     GpuCommandQueue queue_;
     Maxwell3DEngine engine_;
+    MaxwellSoftwareRasterizer rasterizer_;
     DrawHandler drawHandler_{};
 };
 

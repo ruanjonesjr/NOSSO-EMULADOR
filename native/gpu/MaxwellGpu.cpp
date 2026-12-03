@@ -210,6 +210,7 @@ MaxwellGpu::MaxwellGpu() noexcept
             command.vertexDecodeFault = true;
         command.renderPacketValid = MaxwellDrawPacket::build(command,
             command.renderPrimitive, command.renderVertices);
+        if (command.renderPacketValid) rasterizer_.draw(command);
         if (drawHandler_) drawHandler_(command);
     });
     processor_.setMethodHandler([this](const GpuCommandProcessor::MethodWrite& write) {
@@ -225,9 +226,18 @@ void MaxwellGpu::setClearHandler(ClearHandler handler) {
     engine_.setClearHandler(std::move(handler));
 }
 
+bool MaxwellGpu::configureSoftwareFramebuffer(uint32_t width, uint32_t height) noexcept {
+    return rasterizer_.resize(width, height);
+}
+
+void MaxwellGpu::clearSoftwareFramebuffer(uint32_t rgba, float depth) noexcept {
+    rasterizer_.clear(rgba, depth);
+}
+
 void MaxwellGpu::reset() noexcept {
     vertexBuffers_.fill({});
     engine_.reset();
+    rasterizer_.reset();
     processor_.reset();
     addressSpace_.clear();
 }
