@@ -458,7 +458,7 @@ std::string drawFrame() {
     if (imageIndex >= commandBuffers.size() || imageIndex >= framebuffers.size())
         return "ERRO: indice de imagem fora dos recursos de frame.";
 
-    std::vector<std::array<float, 4>> vertices;
+    std::vector<nosso::Maxwell3DEngine::RenderVertex> vertices;
     nosso::Maxwell3DEngine::Viewport guestViewport{};
     nosso::Maxwell3DEngine::Scissor guestScissor{};
     {
