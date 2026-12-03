@@ -16,6 +16,36 @@ constexpr uint16_t MethodDrawIndex8 = 0x17EC / 4;
 constexpr uint16_t MethodClearSurface = 0x19D0 / 4;
 constexpr uint16_t MethodNoOperation = 0x0100 / 4;
 constexpr uint16_t MethodWaitForIdle = 0x0110 / 4;
+constexpr uint16_t MethodVertexAttributeABase = 0x1160 / 4;
+constexpr uint16_t MethodVertexAttributeBBase = 0x11A0 / 4;
+constexpr uint16_t MethodVertexStreamABase = 0x1C00 / 4;
+constexpr uint16_t MethodVertexStreamBBase = 0x1D00 / 4;
+constexpr uint16_t MethodVertexStreamLimitABase = 0x1F00 / 4;
+constexpr uint16_t MethodVertexStreamLimitBBase = 0x1F80 / 4;
+
+uint32_t vertexFormatByteSize(uint32_t format) noexcept {
+    switch (format) {
+        case 0x01: return 16; // R32G32B32A32
+        case 0x02: return 12; // R32G32B32
+        case 0x03: return 8;  // R16G16B16A16
+        case 0x04: return 8;  // R32G32
+        case 0x05: return 6;  // R16G16B16
+        case 0x0A: return 4;  // R8G8B8A8
+        case 0x0F: return 4;  // R16G16
+        case 0x12: return 4;  // R32
+        case 0x13: return 3;  // R8G8B8
+        case 0x18: return 2;  // R8G8
+        case 0x1B: return 2;  // R16
+        case 0x1D: return 1;  // R8
+        case 0x2F: return 4;  // A8B8G8R8
+        case 0x30: return 4;  // A2B10G10R10
+        case 0x31: return 4;  // B10G11R11
+        case 0x32: return 2;  // G8R8
+        case 0x33: return 4;  // X8B8G8R8
+        case 0x34: return 1;  // A8
+        default: return 0;
+    }
+}
 }
 
 void Maxwell3DEngine::reset() noexcept {
@@ -23,6 +53,8 @@ void Maxwell3DEngine::reset() noexcept {
     viewports_.fill({});
     scissors_.fill({});
     indexBuffer_ = {};
+    vertexAttributes_.fill({});
+    vertexStreamBindings_.fill({});
     drawCount_ = 0;
     clearCount_ = 0;
     ignoredMethodCount_ = 0;
@@ -160,6 +192,108 @@ void Maxwell3DEngine::updateScissor(uint16_t method, uint32_t value) {
     sc.valid = true;
 }
 
+
+void Maxwell3DEngine::updateVertexAttribute(uint16_t method,
+                                             uint32_t value) noexcept {
+    uint32_t index = 0;
+    if (method >= MethodVertexAttributeABase &&
+        method < MethodVertexAttributeABase + 16) {
+        index = method - MethodVertexAttributeABase;
+    } else if (method >= MethodVertexAttributeBBase &&
+               method < MethodVertexAttributeBBase + 16) {
+        index = 16U + method - MethodVertexAttributeBBase;
+    } else {
+        return;
+    }
+
+    VertexAttribute attribute{};
+    attribute.index = index;
+    attribute.stream = value & 0x1FU;
+    attribute.active = ((value >> 6U) & 1U) == 0;
+    attribute.offset = (value >> 7U) & 0x3FFFU;
+    attribute.format = (value >> 21U) & 0x3FU;
+    attribute.numericalType = (value >> 27U) & 0x7U;
+    attribute.swapRedBlue = (value >> 31U) != 0;
+    attribute.byteSize = vertexFormatByteSize(attribute.format);
+    vertexAttributes_[index] = attribute;
+}
+
+void Maxwell3DEngine::updateVertexStream(uint16_t method,
+                                         uint32_t value) noexcept {
+    uint32_t bank = 0;
+    uint16_t relative = 0;
+    if (method >= MethodVertexStreamABase &&
+        method < MethodVertexStreamABase + 16 * 4) {
+        relative = method - MethodVertexStreamABase;
+    } else if (method >= MethodVertexStreamBBase &&
+               method < MethodVertexStreamBBase + 16 * 4) {
+        bank = 16;
+        relative = method - MethodVertexStreamBBase;
+    } else {
+        return;
+    }
+
+    const uint32_t slot = bank + relative / 4U;
+    const uint32_t field = relative % 4U;
+    VertexStreamBinding& stream = vertexStreamBindings_[slot];
+    stream.slot = slot;
+    switch (field) {
+        case 0:
+            stream.stride = value & 0xFFFU;
+            stream.enabled = ((value >> 12U) & 1U) != 0;
+            break;
+        case 1:
+            stream.address = (stream.address & 0xFFFFFFFFULL) |
+                (static_cast<uint64_t>(value & 0xFFU) << 32U);
+            break;
+        case 2:
+            stream.address = (stream.address & 0xFF00000000ULL) | value;
+            break;
+        case 3:
+            stream.frequency = value;
+            break;
+        default: break;
+    }
+}
+
+void Maxwell3DEngine::updateVertexStreamLimit(uint16_t method,
+                                               uint32_t value) noexcept {
+    uint32_t bank = 0;
+    uint16_t relative = 0;
+    if (method >= MethodVertexStreamLimitABase &&
+        method < MethodVertexStreamLimitABase + 16 * 2) {
+        relative = method - MethodVertexStreamLimitABase;
+    } else if (method >= MethodVertexStreamLimitBBase &&
+               method < MethodVertexStreamLimitBBase + 16 * 2) {
+        bank = 16;
+        relative = method - MethodVertexStreamLimitBBase;
+    } else {
+        return;
+    }
+
+    VertexStreamBinding& stream = vertexStreamBindings_[bank + relative / 2U];
+    if ((relative % 2U) == 0) {
+        stream.limitAddress = (stream.limitAddress & 0xFFFFFFFFULL) |
+            (static_cast<uint64_t>(value & 0xFFU) << 32U);
+    } else {
+        stream.limitAddress = (stream.limitAddress & 0xFF00000000ULL) | value;
+    }
+    stream.limitValid = stream.limitAddress != 0;
+}
+
+void Maxwell3DEngine::captureVertexState(DrawCommand& command) const {
+    command.vertexAttributes.clear();
+    command.vertexStreamBindings.clear();
+    for (const VertexAttribute& attribute : vertexAttributes_) {
+        if (attribute.active)
+            command.vertexAttributes.push_back(attribute);
+    }
+    for (const VertexStreamBinding& stream : vertexStreamBindings_) {
+        if (stream.enabled)
+            command.vertexStreamBindings.push_back(stream);
+    }
+}
+
 bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
     if (write.classId != ClassFermi3D && write.classId != ClassMaxwellB)
         return true;
@@ -169,6 +303,28 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
 
     if (write.method == MethodNoOperation || write.method == MethodWaitForIdle)
         return true;
+
+    if ((write.method >= MethodVertexAttributeABase &&
+         write.method < MethodVertexAttributeABase + 16) ||
+        (write.method >= MethodVertexAttributeBBase &&
+         write.method < MethodVertexAttributeBBase + 16)) {
+        updateVertexAttribute(write.method, write.value);
+        return true;
+    }
+    if ((write.method >= MethodVertexStreamABase &&
+         write.method < MethodVertexStreamABase + 16 * 4) ||
+        (write.method >= MethodVertexStreamBBase &&
+         write.method < MethodVertexStreamBBase + 16 * 4)) {
+        updateVertexStream(write.method, write.value);
+        return true;
+    }
+    if ((write.method >= MethodVertexStreamLimitABase &&
+         write.method < MethodVertexStreamLimitABase + 16 * 2) ||
+        (write.method >= MethodVertexStreamLimitBBase &&
+         write.method < MethodVertexStreamLimitBBase + 16 * 2)) {
+        updateVertexStreamLimit(write.method, write.value);
+        return true;
+    }
 
     if (write.method >= MethodViewportBase &&
         write.method < MethodViewportBase + 16 * 8) {
@@ -213,6 +369,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         command.viewport = viewports_[0];
         command.scissor = scissors_[0];
         command.indexBuffer = indexBuffer_;
+        captureVertexState(command);
         if (!resolveIndexRange(command)) {
             ++ignoredMethodCount_;
             return false;
@@ -243,6 +400,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         command.viewport = viewports_[0];
         command.scissor = scissors_[0];
         command.indexBuffer = indexBuffer_;
+        captureVertexState(command);
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;
@@ -256,6 +414,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
         command.viewport = viewports_[0];
         command.scissor = scissors_[0];
         command.indexBuffer = indexBuffer_;
+        captureVertexState(command);
         ++drawCount_;
         if (drawHandler_) drawHandler_(command);
         return true;

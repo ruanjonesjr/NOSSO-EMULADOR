@@ -98,6 +98,62 @@ void testIndexedDrawFetchesGpuMemory() {
             "16-bit GPU indices decoded into host vertex indices");
 }
 
+
+void testMaxwellRegistersDriveVertexFetch() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t push = 0x10000;
+    constexpr uint64_t vertices = 0x40000;
+    require(gpu.mapPushbuffer(push, 0x1000), "register pushbuffer mapped");
+    require(gpu.mapPushbuffer(vertices, 0x1000), "register vertex storage mapped");
+    const std::array<uint32_t, 12> vertexWords{{
+        0x11111111U, 0x22222222U, 0x33333333U, 0x44444444U,
+        0x55555555U, 0x66666666U, 0x77777777U, 0x88888888U,
+        0x99999999U, 0xAAAAAAAAU, 0xBBBBBBBBU, 0xCCCCCCCCU
+    }};
+    require(gpu.writePushbuffer(vertices, vertexWords.data(), vertexWords.size()),
+            "register vertex bytes initialized");
+
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    gpu.setDrawHandler([&](const auto& command) { captured = command; });
+    const auto method = [](uint32_t offset) { return offset / 4U; };
+    std::vector<uint32_t> words{
+        packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
+        packet(1, 1, 2, method(0x1C00)), 16U | (1U << 12U),
+        packet(1, 1, 2, method(0x1C04)), 0U,
+        packet(1, 1, 2, method(0x1C08)), static_cast<uint32_t>(vertices),
+        packet(1, 1, 2, method(0x1C0C)), 0U,
+        packet(1, 1, 2, method(0x1160)), (1U << 21U) | (7U << 27U),
+        packet(1, 1, 2, method(0x1214)), (4U << 28U) | (2U << 16U) | 1U
+    };
+    require(gpu.writePushbuffer(push, words.data(), words.size()),
+            "Maxwell register command stream written");
+    const auto result = gpu.submit(push, words.size());
+    require(result.success && result.drawCount == 1,
+            "register-configured Maxwell draw reaches GPU runtime");
+    require(captured.vertexAttributes.size() == 1 &&
+            captured.vertexAttributes[0].index == 0 &&
+            captured.vertexAttributes[0].stream == 0 &&
+            captured.vertexAttributes[0].format == 1 &&
+            captured.vertexAttributes[0].numericalType == 7 &&
+            captured.vertexAttributes[0].byteSize == 16,
+            "attribute A register decoded into a 4x32-bit float descriptor");
+    require(captured.vertexStreamBindings.size() == 1 &&
+            captured.vertexStreamBindings[0].slot == 0 &&
+            captured.vertexStreamBindings[0].address == vertices &&
+            captured.vertexStreamBindings[0].stride == 16 &&
+            captured.vertexStreamBindings[0].enabled,
+            "vertex stream A registers decoded into an enabled GPU stream");
+    require(captured.vertexStreams.size() == 1 &&
+            captured.vertexStreams[0].firstVertex == 1 &&
+            captured.vertexStreams[0].stride == 16 &&
+            captured.vertexStreams[0].data.size() == 32 &&
+            captured.vertexStreams[0].data[0] == 0x55 &&
+            captured.vertexStreams[0].data[4] == 0x66,
+            "draw fetches the requested vertex range from register-defined stream");
+    require(!captured.vertexFetchFault,
+            "valid register-defined vertex layout does not fault");
+}
+
 void testVertexBufferRangeRead() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t base = 0x30000;
@@ -139,6 +195,7 @@ void testInvalidGpuAddressAndReset() {
 int main() {
     testPushbufferToMaxwellDraw();
     testIndexedDrawFetchesGpuMemory();
+    testMaxwellRegistersDriveVertexFetch();
     testVertexBufferRangeRead();
     testInvalidGpuAddressAndReset();
     std::cout << "Integrated Maxwell GPU tests passed\n";

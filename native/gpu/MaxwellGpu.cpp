@@ -57,6 +57,45 @@ MaxwellGpu::MaxwellGpu() noexcept
 
         if (vertexCount != 0 &&
             vertexCount <= static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())) {
+            if (!command.vertexStreamBindings.empty()) {
+                for (const auto& binding : command.vertexStreamBindings) {
+                    bool used = false;
+                    for (const auto& attribute : command.vertexAttributes) {
+                        if (attribute.active && attribute.stream == binding.slot) {
+                            used = true;
+                            if (attribute.byteSize == 0 ||
+                                static_cast<uint64_t>(attribute.offset) +
+                                    attribute.byteSize > binding.stride)
+                                command.vertexFetchFault = true;
+                        }
+                    }
+                    if (!used) continue;
+                    if (!binding.enabled || binding.stride == 0) {
+                        command.vertexFetchFault = true;
+                        continue;
+                    }
+                    Maxwell3DEngine::VertexStream stream{};
+                    stream.slot = binding.slot;
+                    stream.firstVertex = firstVertex;
+                    stream.stride = binding.stride;
+                    if (!readVertexBuffer(binding.address, firstVertex,
+                                          static_cast<uint32_t>(vertexCount),
+                                          binding.stride, stream.data)) {
+                        command.vertexFetchFault = true;
+                        continue;
+                    }
+                    if (binding.limitValid && !stream.data.empty()) {
+                        const uint64_t start = binding.address +
+                            static_cast<uint64_t>(firstVertex) * binding.stride;
+                        if (start > UINT64_MAX - stream.data.size() ||
+                            start + stream.data.size() - 1U > binding.limitAddress) {
+                            command.vertexFetchFault = true;
+                            continue;
+                        }
+                    }
+                    command.vertexStreams.push_back(std::move(stream));
+                }
+            } else {
             for (uint32_t slot = 0; slot < vertexBuffers_.size(); ++slot) {
                 const VertexBufferBinding& binding = vertexBuffers_[slot];
                 if (!binding.valid) continue;
@@ -72,6 +111,7 @@ MaxwellGpu::MaxwellGpu() noexcept
                     continue;
                 }
                 command.vertexStreams.push_back(std::move(stream));
+            }
             }
         }
 

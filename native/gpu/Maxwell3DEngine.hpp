@@ -41,6 +41,25 @@ public:
         IndexType type{IndexType::None};
         bool valid{false};
     };
+    struct VertexAttribute {
+        uint32_t index{0};
+        uint32_t stream{0};
+        uint32_t offset{0};
+        uint32_t format{0};
+        uint32_t numericalType{0};
+        uint32_t byteSize{0};
+        bool active{false};
+        bool swapRedBlue{false};
+    };
+    struct VertexStreamBinding {
+        uint32_t slot{0};
+        uint64_t address{0};
+        uint64_t limitAddress{0};
+        uint32_t stride{0};
+        uint32_t frequency{0};
+        bool enabled{false};
+        bool limitValid{false};
+    };
     struct VertexStream {
         uint32_t slot{0};
         uint32_t firstVertex{0};
@@ -65,6 +84,8 @@ public:
         std::vector<uint32_t> decodedIndices{};
         // Vertex bytes fetched by the GPU runtime for this draw.
         std::vector<VertexStream> vertexStreams{};
+        std::vector<VertexAttribute> vertexAttributes{};
+        std::vector<VertexStreamBinding> vertexStreamBindings{};
         bool vertexFetchFault{false};
     };
     struct ClearCommand {
@@ -92,10 +113,16 @@ private:
     void updateScissor(uint16_t method, uint32_t value);
     void updateIndexBuffer(uint16_t method, uint32_t value);
     bool resolveIndexRange(DrawCommand& command) const noexcept;
+    void updateVertexAttribute(uint16_t method, uint32_t value) noexcept;
+    void updateVertexStream(uint16_t method, uint32_t value) noexcept;
+    void updateVertexStreamLimit(uint16_t method, uint32_t value) noexcept;
+    void captureVertexState(DrawCommand& command) const;
 
     std::array<uint32_t, 0x2000> registers_{};
     std::array<Viewport, 16> viewports_{};
     std::array<Scissor, 16> scissors_{};
+    std::array<VertexAttribute, 32> vertexAttributes_{};
+    std::array<VertexStreamBinding, 32> vertexStreamBindings_{};
     IndexBuffer indexBuffer_{};
     DrawHandler drawHandler_{};
     ClearHandler clearHandler_{};
