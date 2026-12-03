@@ -155,19 +155,19 @@ void testFloatingPointContextPersistence() {
 
 void testGuestMemoryBudgetAndAtomicMapping() {
     nosso::GuestMemory memory;
-    require(memory.setMemoryLimit(2 * nosso::GuestMemory::PageSize), "set guest memory budget");
-    require(memory.availableBytes() == 2 * nosso::GuestMemory::PageSize, "initial guest budget");
-    require(memory.map(0x20000, nosso::GuestMemory::PageSize,
-                       nosso::MemoryPermission::ReadWrite), "map first budget page");
-    require(memory.pageCount() == 1 && memory.mappedBytes() == nosso::GuestMemory::PageSize,
+    require(memory.setMemoryLimit(3 * nosso::GuestMemory::PageSize), "set guest memory budget");
+    require(memory.availableBytes() == 3 * nosso::GuestMemory::PageSize, "initial guest budget");
+    require(memory.map(0x20000, 2 * nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map two guest budget pages");
+    require(memory.pageCount() == 2 && memory.mappedBytes() == 2 * nosso::GuestMemory::PageSize,
             "guest memory page accounting");
     require(memory.availableBytes() == nosso::GuestMemory::PageSize, "remaining guest budget");
-    require(!memory.map(0x21000, 2 * nosso::GuestMemory::PageSize,
+    require(!memory.map(0x22000, 2 * nosso::GuestMemory::PageSize,
                         nosso::MemoryPermission::ReadWrite), "reject mapping above guest budget");
-    require(memory.pageCount() == 1, "failed budget mapping leaves no partial pages");
+    require(memory.pageCount() == 2, "failed budget mapping leaves no partial pages");
     require(!memory.setMemoryLimit(nosso::GuestMemory::PageSize), "cannot shrink below mapped bytes");
-    require(memory.unmap(0x20000, nosso::GuestMemory::PageSize), "release guest page");
-    require(memory.availableBytes() == 2 * nosso::GuestMemory::PageSize, "released guest budget");
+    require(memory.unmap(0x20000, 2 * nosso::GuestMemory::PageSize), "release guest pages");
+    require(memory.availableBytes() == 3 * nosso::GuestMemory::PageSize, "released guest budget");
     require(memory.setMemoryLimit(4 * nosso::GuestMemory::PageSize), "raise guest memory budget");
 }
 
