@@ -37,6 +37,8 @@ public:
         uint32_t firstVertex{0};
         uint32_t vertexCount{0};
         uint32_t instanceCount{1};
+        Viewport viewport{};
+        Scissor scissor{};
     };
     struct ClearCommand {
         uint32_t mask{0};
