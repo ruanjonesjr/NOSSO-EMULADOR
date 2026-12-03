@@ -21,9 +21,18 @@ void testPushbufferToMaxwellDraw() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t address = 0x10000;
     require(gpu.mapPushbuffer(address, 0x1000), "pushbuffer mapping created");
+    constexpr uint64_t verticesAddress = 0x40000;
+    require(gpu.mapPushbuffer(verticesAddress, 0x1000), "vertex storage mapped");
+    const std::array<uint32_t, 64> vertexWords{{
+        0x3F800000U, 0x40000000U, 0x40400000U
+    }};
+    require(gpu.writePushbuffer(verticesAddress, vertexWords.data(), vertexWords.size()),
+            "vertex payload written to GPU memory");
+    require(gpu.bindVertexBuffer(0, verticesAddress, 4),
+            "vertex buffer bound to slot zero");
     nosso::Maxwell3DEngine::DrawCommand captured{};
     gpu.setDrawHandler([&](const auto& command) { captured = command; });
-    const uint32_t draw = (4U << 28U) | (36U << 16U) | 5U;
+    const uint32_t draw = (4U << 28U) | (3U << 16U) | 5U;
     const std::array<uint32_t, 4> words{{
         packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
         packet(1, 1, 2, 0x1214 / 4), draw
@@ -35,8 +44,14 @@ void testPushbufferToMaxwellDraw() {
             "FIFO queue submits object bind and draw methods");
     require(result.drawCount == 1, "Maxwell draw reached engine through queue");
     require(captured.primitive == nosso::Maxwell3DEngine::Primitive::Triangles &&
-            captured.firstVertex == 5 && captured.vertexCount == 36,
+            captured.firstVertex == 5 && captured.vertexCount == 3,
             "decoded draw event forwarded through integrated GPU runtime");
+    require(captured.vertexStreams.size() == 1 &&
+            captured.vertexStreams[0].slot == 0 &&
+            captured.vertexStreams[0].firstVertex == 5 &&
+            captured.vertexStreams[0].stride == 4 &&
+            captured.vertexStreams[0].data.size() == 12,
+            "draw fetches the bound vertex stream from GPU memory");
     require(gpu.processor().boundClass(2) == nosso::Maxwell3DEngine::ClassMaxwellB,
             "subchannel binding retained by integrated processor");
 }
