@@ -31,9 +31,13 @@ public final class SettingsActivity extends Activity {
     private SharedPreferences preferences;
     private TextView savedState;
 
+    static { System.loadLibrary("vulkan_probe"); }
+    private static native String nativeApplyRuntimeSettings(int memoryMiB, int cpuBudget);
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         preferences = getSharedPreferences("emulator_settings", MODE_PRIVATE);
+        syncRuntimeSettings();
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
 
@@ -104,6 +108,18 @@ public final class SettingsActivity extends Activity {
         setContentView(scroll);
     }
 
+    private void syncRuntimeSettings() {
+        int memoryMiB = preferences.getInt("memory_limit", 2048);
+        int cpuBudget = preferences.getInt("cpu_budget", 4);
+        String result;
+        try {
+            result = nativeApplyRuntimeSettings(memoryMiB, cpuBudget);
+        } catch (Throwable error) {
+            result = "Configuração salva; integração nativa indisponível: " + error.getMessage();
+        }
+        if (savedState != null) savedState.setText(result);
+    }
+
     private void addSwitch(LinearLayout parent, String title, String key, boolean fallback) {
         Switch control = new Switch(this);
         control.setText(title);
@@ -134,6 +150,7 @@ public final class SettingsActivity extends Activity {
                 if (user) {
                     preferences.edit().putInt(key, current).apply();
                     savedState.setText("Preferências gravadas automaticamente.");
+                    if (key.equals("memory_limit") || key.equals("cpu_budget")) syncRuntimeSettings();
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar seek) { }

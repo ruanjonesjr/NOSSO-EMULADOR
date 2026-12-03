@@ -43,6 +43,9 @@ public:
         return true;
     }
     uint64_t mappedBytes() const noexcept;
+    uint64_t memoryLimit() const noexcept;
+    uint64_t availableMemoryBytes() const noexcept;
+    bool setMemoryLimit(uint64_t bytes) noexcept;
 
     HandleTable::Handle insertHandle(std::shared_ptr<KernelObject> object);
     std::shared_ptr<KernelObject> getHandle(HandleTable::Handle handle) const;

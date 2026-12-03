@@ -66,6 +66,21 @@ bool KernelProcess::validateThreadContext(uint64_t entryPoint, uint64_t stackPoi
            memory_.isMapped(stackPointer - 1U, 1U, nosso::MemoryPermission::Write);
 }
 
+uint64_t KernelProcess::memoryLimit() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return memory_.memoryLimit();
+}
+
+uint64_t KernelProcess::availableMemoryBytes() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return memory_.availableBytes();
+}
+
+bool KernelProcess::setMemoryLimit(uint64_t bytes) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_ == ProcessState::Running && memory_.setMemoryLimit(bytes);
+}
+
 uint64_t KernelProcess::mappedBytes() const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     return memory_.mappedBytes();

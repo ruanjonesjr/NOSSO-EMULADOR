@@ -71,6 +71,8 @@ nosso::EmulatorCore guestCore;
 nosso::MaxwellGpu maxwellGpuRuntime;
 std::atomic<bool> guestExecutionRunning{false};
 std::atomic<bool> guestExecutionPaused{false};
+std::atomic<uint64_t> guestMemoryLimitBytes{2048ULL * 1024ULL * 1024ULL};
+std::atomic<uint64_t> guestInstructionBudget{20000ULL};
 std::thread guestExecutionThread;
 
 void stopGuestExecution() {
@@ -93,7 +95,7 @@ bool startGuestExecution() {
                     std::this_thread::sleep_for(std::chrono::milliseconds(2));
                     continue;
                 }
-                const auto result = guestCore.runSlice(20000);
+                const auto result = guestCore.runSlice(guestInstructionBudget.load(std::memory_order_relaxed));
                 if (guestCore.state() == nosso::CoreState::Faulted ||
                     guestCore.state() == nosso::CoreState::Stopped ||
                     guestCore.state() == nosso::CoreState::Ready) {
@@ -1181,6 +1183,29 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeRender(JNIEnv* env, jclass
 
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_ruanjonesjr_nossoemulador_SettingsActivity_nativeApplyRuntimeSettings(
+        JNIEnv* env, jclass, jint memoryMiB, jint cpuBudget) {
+    if (memoryMiB < 512 || memoryMiB > 4096 || cpuBudget < 1 || cpuBudget > 8)
+        return env->NewStringUTF("ERRO: valores de CPU ou memoria fora do intervalo permitido.");
+    const uint64_t memoryBytes = static_cast<uint64_t>(memoryMiB) * 1024ULL * 1024ULL;
+    guestMemoryLimitBytes.store(memoryBytes, std::memory_order_release);
+    guestInstructionBudget.store(static_cast<uint64_t>(cpuBudget) * 5000ULL,
+                                 std::memory_order_release);
+    const auto process = guestCore.findProcess(guestCore.mainProcessId());
+    if (process && !process->setMemoryLimit(memoryBytes)) {
+        std::ostringstream out;
+        out << "Preferencias salvas. CPU: " << cpuBudget
+            << "/8; memoria: " << memoryMiB
+            << " MiB sera aplicada ao proximo carregamento (memoria atual ja reservada).";
+        return env->NewStringUTF(out.str().c_str());
+    }
+    std::ostringstream out;
+    out << "Aplicado ao nucleo: CPU " << cpuBudget << "/8 ("
+        << cpuBudget * 5000 << " instrucoes por fatia), memoria " << memoryMiB << " MiB.";
+    return env->NewStringUTF(out.str().c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
         JNIEnv* env, jclass, jbyteArray javaData) {
     if (javaData == nullptr) {
@@ -1219,6 +1244,11 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeLoadNso(
     if (!mainProcess) {
         guestCore.shutdown();
         const std::string message = "ERRO: processo principal nao possui espaco de memoria.";
+        return env->NewStringUTF(message.c_str());
+    }
+    if (!mainProcess->setMemoryLimit(guestMemoryLimitBytes.load(std::memory_order_relaxed))) {
+        guestCore.shutdown();
+        const std::string message = "ERRO: limite de memoria configurado invalido para o processo convidado.";
         return env->NewStringUTF(message.c_str());
     }
     const auto loaded = nosso::fs::NsoLoader::load(
