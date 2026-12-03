@@ -1,4 +1,5 @@
 #include "MaxwellGpu.hpp"
+#include "MaxwellDrawPacket.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -232,6 +233,29 @@ void testMaxwellFloatVertexDecode() {
     require(captured.decodedVertexAttributes[32][0]==5.0f &&
             captured.decodedVertexAttributes[64][2]==11.0f,
             "decoded vertices preserve assembled draw order");
+    require(captured.renderPacketValid && captured.renderPositions.size() == 3 &&
+            captured.renderPositions[0][0] == 1.0f &&
+            captured.renderPositions[1][2] == 9.0f &&
+            captured.renderPrimitive == nosso::Maxwell3DEngine::Primitive::Triangles,
+            "decoded position attribute is packed into a draw-ready geometry packet");
+}
+
+void testDrawPacketRejectsMissingOrMalformedPosition() {
+    nosso::Maxwell3DEngine::DrawCommand command{};
+    command.assembledPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles;
+    command.assembledIndices = {0, 1, 2};
+    command.decodedVertexAttributes.resize(96);
+    std::vector<std::array<float, 4>> positions;
+    nosso::Maxwell3DEngine::Primitive primitive{};
+    require(!nosso::MaxwellDrawPacket::build(command, primitive, positions) && positions.empty(),
+            "draw packet rejects geometry without an active position attribute");
+    command.vertexAttributes.push_back({0, 0, 0, 1, 7, 16, true, false});
+    require(!nosso::MaxwellDrawPacket::build(command, primitive, positions) && positions.empty(),
+            "draw packet rejects decoded attribute storage with a mismatched vertex count");
+    command.decodedVertexAttributes.resize(96);
+    command.vertexDecodeFault = true;
+    require(!nosso::MaxwellDrawPacket::build(command, primitive, positions),
+            "draw packet rejects upstream vertex decode faults");
 }
 
 void testVertexBufferRangeRead() {
@@ -278,6 +302,7 @@ int main() {
     testMaxwellRegistersDriveVertexFetch();
     testPrimitiveAssembly();
     testMaxwellFloatVertexDecode();
+    testDrawPacketRejectsMissingOrMalformedPosition();
     testVertexBufferRangeRead();
     testInvalidGpuAddressAndReset();
     std::cout << "Integrated Maxwell GPU tests passed\n";

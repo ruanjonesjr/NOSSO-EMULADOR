@@ -93,6 +93,10 @@ public:
         bool vertexDecodeFault{false};
         // Expanded draw-order attributes: [vertex][attribute][xyzw].
         std::vector<std::array<float, 4>> decodedVertexAttributes{};
+        // Position-only upload packet for the first Vulkan geometry bridge.
+        std::vector<std::array<float, 4>> renderPositions{};
+        Primitive renderPrimitive{Primitive::Triangles};
+        bool renderPacketValid{false};
     };
     struct ClearCommand {
         uint32_t mask{0};

@@ -1,5 +1,6 @@
 #include "MaxwellGpu.hpp"
 #include "MaxwellVertexDecoder.hpp"
+#include "MaxwellDrawPacket.hpp"
 
 #include <utility>
 #include <limits>
@@ -207,6 +208,8 @@ MaxwellGpu::MaxwellGpu() noexcept
 
         if (!MaxwellVertexDecoder::decode(command, command.decodedVertexAttributes))
             command.vertexDecodeFault = true;
+        command.renderPacketValid = MaxwellDrawPacket::build(command,
+            command.renderPrimitive, command.renderPositions);
         if (drawHandler_) drawHandler_(command);
     });
     processor_.setMethodHandler([this](const GpuCommandProcessor::MethodWrite& write) {
