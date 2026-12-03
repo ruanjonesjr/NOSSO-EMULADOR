@@ -384,11 +384,43 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             if (value.isEmpty()) continue;
             Uri uri = Uri.parse(value);
             String name = displayName(uri);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(48));
+            rowParams.topMargin = dp(5);
             Button entry = actionButton(name, false, () -> inspectUri(uri));
-            LinearLayout.LayoutParams entryParams = new LinearLayout.LayoutParams(-1, dp(44));
-            entryParams.topMargin = dp(5);
-            libraryEntries.addView(entry, entryParams);
+            row.addView(entry, new LinearLayout.LayoutParams(0, -1, 1));
+            Button remove = actionButton("Remover", false, () -> removeLibraryUri(uri));
+            LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(dp(94), -1);
+            removeParams.leftMargin = dp(7);
+            row.addView(remove, removeParams);
+            libraryEntries.addView(row, rowParams);
         }
+    }
+
+    private void removeLibraryUri(Uri uri) {
+        String target = uri.toString();
+        String stored = getPreferences(MODE_PRIVATE).getString("library_uris", "");
+        StringBuilder updated = new StringBuilder();
+        if (!stored.isEmpty()) {
+            for (String value : stored.split("\\n")) {
+                if (value.isEmpty() || value.equals(target)) continue;
+                if (updated.length() > 0) updated.append('\n');
+                updated.append(value);
+            }
+        }
+        getPreferences(MODE_PRIVATE).edit()
+                .putString("library_uris", updated.toString())
+                .remove("library_uri")
+                .remove("library_name")
+                .apply();
+        try {
+            getContentResolver().releasePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) { }
+        refreshLibrary();
+        status.setText("Arquivo removido da biblioteca.");
     }
 
     private void inspectUri(Uri uri) {
