@@ -25,7 +25,8 @@ void testCoreSvcExecutionAndGuestMemory() {
     require(core.mapGuestMemory(0x20000, 0x1000, nosso::MemoryPermission::ReadWrite),
             "map guest stack page");
     const std::array<uint32_t, 4> code{{
-        0xD2806001U, // MOVZ X1, #0x300
+        0xD2A00041U, // MOVZ X1, #2, LSL #16
+        0xF2806001U, // MOVK X1, #0x300
         0xD4000841U, // SVC #0x42
         0xF9000020U, // STR X0, [X1]
         0xD503201FU  // NOP
@@ -40,7 +41,7 @@ void testCoreSvcExecutionAndGuestMemory() {
     }), "register test HLE service");
     require(core.start(0x10000, 0x21000), "start guest thread");
     require(core.state() == nosso::CoreState::Running, "core enters running state");
-    const auto svc = core.runSlice(2);
+    const auto svc = core.runSlice(3);
     require(svc.reason == nosso::CpuStopReason::SupervisorCall,
             "guest SVC is routed through integrated dispatcher");
     const auto after = core.runSlice(2);
@@ -66,7 +67,8 @@ void testProcessHandlesAndLifecycle() {
     require(handle != 0 && process->handleCount() == 1, "insert process kernel handle");
     require(process->getHandleAs<nosso::hle::KernelEvent>(handle) == nullptr,
             "typed handle lookup is not accidentally exposed");
-    require(process->getHandle(handle) == event, "resolve process kernel handle");
+    require(std::dynamic_pointer_cast<nosso::hle::KernelEvent>(process->getHandle(handle)) == event,
+            "resolve typed process kernel handle");
     require(process->closeHandle(handle) && process->handleCount() == 0,
             "close process kernel handle");
     require(core.terminateProcess(7), "terminate independent process");
