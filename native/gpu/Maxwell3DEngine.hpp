@@ -134,7 +134,7 @@ private:
     static float asFloat(uint32_t bits) noexcept;
     void updateViewport(uint16_t method, uint32_t value);
     void updateScissor(uint16_t method, uint32_t value);
-    void updateDepthState(uint16_t method, uint32_t value) noexcept;
+    bool updateDepthState(uint16_t method, uint32_t value) noexcept;
     void updateIndexBuffer(uint16_t method, uint32_t value);
     bool resolveIndexRange(DrawCommand& command) const noexcept;
     void updateVertexAttribute(uint16_t method, uint32_t value) noexcept;
