@@ -154,6 +154,48 @@ void testMaxwellRegistersDriveVertexFetch() {
             "valid register-defined vertex layout does not fault");
 }
 
+void testPrimitiveAssembly() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t push = 0x18000;
+    require(gpu.mapPushbuffer(push, 0x1000), "primitive pushbuffer mapped");
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    gpu.setDrawHandler([&](const auto& command) { captured = command; });
+
+    const auto run = [&](uint32_t topology, uint32_t count) {
+        const std::array<uint32_t, 4> words{{
+            packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
+            packet(1, 1, 2, 0x1214 / 4), (topology << 28U) | (count << 16U)
+        }};
+        require(gpu.writePushbuffer(push, words.data(), words.size()),
+                "primitive command written");
+        const auto result = gpu.submit(push, words.size());
+        require(result.success && result.drawCount != 0,
+                "primitive draw submitted");
+    };
+
+    run(5, 4);
+    const std::vector<uint32_t> stripExpected{0,1,2, 2,1,3};
+    require(captured.assembledPrimitive == nosso::Maxwell3DEngine::Primitive::Triangles &&
+            captured.assembledIndices == stripExpected,
+            "triangle strip expands with alternating winding");
+
+    run(6, 4);
+    const std::vector<uint32_t> fanExpected{0,1,2, 0,2,3};
+    require(captured.assembledIndices == fanExpected,
+            "triangle fan expands around its first vertex");
+
+    run(2, 4);
+    const std::vector<uint32_t> loopExpected{0,1, 1,2, 2,3, 3,0};
+    require(captured.assembledPrimitive == nosso::Maxwell3DEngine::Primitive::Lines &&
+            captured.assembledIndices == loopExpected,
+            "line loop closes by adding the final-to-first edge");
+
+    run(4, 5);
+    const std::vector<uint32_t> listExpected{0,1,2};
+    require(captured.assembledIndices == listExpected,
+            "triangle list discards incomplete trailing vertices");
+}
+
 void testVertexBufferRangeRead() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t base = 0x30000;
@@ -196,6 +238,7 @@ int main() {
     testPushbufferToMaxwellDraw();
     testIndexedDrawFetchesGpuMemory();
     testMaxwellRegistersDriveVertexFetch();
+    testPrimitiveAssembly();
     testVertexBufferRangeRead();
     testInvalidGpuAddressAndReset();
     std::cout << "Integrated Maxwell GPU tests passed\n";

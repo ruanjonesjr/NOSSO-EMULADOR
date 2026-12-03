@@ -5,6 +5,88 @@
 #include <algorithm>
 
 namespace nosso {
+namespace {
+
+// Converts Maxwell's strip/fan/loop modes into explicit list primitives.
+// Incomplete trailing vertices are ignored, as required by list assembly.
+bool assemblePrimitive(const Maxwell3DEngine::DrawCommand& command,
+                       std::vector<uint32_t>& source,
+                       Maxwell3DEngine::Primitive& outputPrimitive,
+                       std::vector<uint32_t>& output) {
+    source.clear();
+    output.clear();
+    const auto mode = command.primitive;
+    if (command.indexed) {
+        source = command.decodedIndices;
+    } else {
+        if (command.vertexCount > UINT32_MAX - command.firstVertex)
+            return false;
+        source.reserve(command.vertexCount);
+        for (uint32_t i = 0; i < command.vertexCount; ++i)
+            source.push_back(command.firstVertex + i);
+    }
+    if (source.empty()) return true;
+
+    switch (mode) {
+        case Maxwell3DEngine::Primitive::Points:
+            outputPrimitive = Maxwell3DEngine::Primitive::Points;
+            output = source;
+            return true;
+        case Maxwell3DEngine::Primitive::Lines:
+            outputPrimitive = Maxwell3DEngine::Primitive::Lines;
+            output.reserve((source.size() / 2U) * 2U);
+            for (std::size_t i = 0; i + 1U < source.size(); i += 2U) {
+                output.push_back(source[i]); output.push_back(source[i + 1U]);
+            }
+            return true;
+        case Maxwell3DEngine::Primitive::LineStrip:
+        case Maxwell3DEngine::Primitive::LineLoop:
+            outputPrimitive = Maxwell3DEngine::Primitive::Lines;
+            if (source.size() < 2U) return true;
+            output.reserve((source.size() - 1U +
+                (mode == Maxwell3DEngine::Primitive::LineLoop ? 1U : 0U)) * 2U);
+            for (std::size_t i = 0; i + 1U < source.size(); ++i) {
+                output.push_back(source[i]); output.push_back(source[i + 1U]);
+            }
+            if (mode == Maxwell3DEngine::Primitive::LineLoop) {
+                output.push_back(source.back()); output.push_back(source.front());
+            }
+            return true;
+        case Maxwell3DEngine::Primitive::Triangles:
+            outputPrimitive = Maxwell3DEngine::Primitive::Triangles;
+            output.reserve((source.size() / 3U) * 3U);
+            for (std::size_t i = 0; i + 2U < source.size(); i += 3U) {
+                output.push_back(source[i]); output.push_back(source[i + 1U]);
+                output.push_back(source[i + 2U]);
+            }
+            return true;
+        case Maxwell3DEngine::Primitive::TriangleStrip:
+            outputPrimitive = Maxwell3DEngine::Primitive::Triangles;
+            if (source.size() < 3U) return true;
+            output.reserve((source.size() - 2U) * 3U);
+            for (std::size_t i = 0; i + 2U < source.size(); ++i) {
+                if ((i & 1U) == 0U) {
+                    output.push_back(source[i]); output.push_back(source[i + 1U]);
+                } else {
+                    output.push_back(source[i + 1U]); output.push_back(source[i]);
+                }
+                output.push_back(source[i + 2U]);
+            }
+            return true;
+        case Maxwell3DEngine::Primitive::TriangleFan:
+            outputPrimitive = Maxwell3DEngine::Primitive::Triangles;
+            if (source.size() < 3U) return true;
+            output.reserve((source.size() - 2U) * 3U);
+            for (std::size_t i = 1; i + 1U < source.size(); ++i) {
+                output.push_back(source[0]); output.push_back(source[i]);
+                output.push_back(source[i + 1U]);
+            }
+            return true;
+    }
+    return false;
+}
+
+} // namespace
 
 MaxwellGpu::MaxwellGpu() noexcept
     : queue_(addressSpace_, processor_) {
@@ -113,6 +195,13 @@ MaxwellGpu::MaxwellGpu() noexcept
                 command.vertexStreams.push_back(std::move(stream));
             }
             }
+        }
+
+        std::vector<uint32_t> sourcePrimitiveIndices;
+        if (!assemblePrimitive(command, sourcePrimitiveIndices,
+                               command.assembledPrimitive,
+                               command.assembledIndices)) {
+            command.assembledIndices.clear();
         }
 
         if (drawHandler_) drawHandler_(command);

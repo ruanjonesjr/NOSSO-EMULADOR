@@ -82,6 +82,9 @@ public:
         std::vector<uint8_t> indexData{};
         // Host-side index values decoded from the fetched little-endian GPU bytes.
         std::vector<uint32_t> decodedIndices{};
+        // Canonical list topology prepared from the Maxwell primitive mode.
+        Primitive assembledPrimitive{Primitive::Triangles};
+        std::vector<uint32_t> assembledIndices{};
         // Vertex bytes fetched by the GPU runtime for this draw.
         std::vector<VertexStream> vertexStreams{};
         std::vector<VertexAttribute> vertexAttributes{};
