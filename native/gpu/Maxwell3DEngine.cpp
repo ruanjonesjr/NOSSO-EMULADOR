@@ -197,17 +197,17 @@ void Maxwell3DEngine::updateScissor(uint16_t method, uint32_t value) {
 }
 
 
-void Maxwell3DEngine::updateDepthState(uint16_t method,
+bool Maxwell3DEngine::updateDepthState(uint16_t method,
                                                uint32_t value) noexcept {
     if (method == MethodSetDepthTest) {
         depthState_.testEnabled = (value & 1U) != 0;
-        return;
+        return true;
     }
     if (method == MethodSetDepthWrite) {
         depthState_.writeEnabled = (value & 1U) != 0;
-        return;
+        return true;
     }
-    if (method != MethodSetDepthFunc) return;
+    if (method != MethodSetDepthFunc) return false;
     uint32_t operation = value;
     if (operation >= 0x200U && operation <= 0x207U)
         operation -= 0x200U;
@@ -215,9 +215,10 @@ void Maxwell3DEngine::updateDepthState(uint16_t method,
         operation -= 1U;
     else {
         ++ignoredMethodCount_;
-        return;
+        return false;
     }
     depthState_.compare = static_cast<CompareOp>(operation);
+    return true;
 }
 
 void Maxwell3DEngine::updateVertexAttribute(uint16_t method,
@@ -372,8 +373,7 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
     if (write.method == MethodSetDepthTest ||
         write.method == MethodSetDepthWrite ||
         write.method == MethodSetDepthFunc) {
-        updateDepthState(write.method, write.value);
-        return true;
+        return updateDepthState(write.method, write.value);
     }
 
     if (write.method == MethodDrawIndex32 ||
