@@ -250,11 +250,11 @@ void testDrawPacketRejectsMissingOrMalformedPosition() {
     require(!nosso::MaxwellDrawPacket::build(command, primitive, vertices) && vertices.empty(),
             "draw packet rejects geometry without an active position attribute");
     command.vertexAttributes.push_back({0, 0, 0, 1, 7, 16, true, false});
-    require(!nosso::MaxwellDrawPacket::build(command, primitive, vertices) && positions.empty(),
+    require(!nosso::MaxwellDrawPacket::build(command, primitive, vertices) && vertices.empty(),
             "draw packet rejects decoded attribute storage with a mismatched vertex count");
     command.decodedVertexAttributes.resize(96);
     command.vertexDecodeFault = true;
-    require(!nosso::MaxwellDrawPacket::build(command, primitive, positions),
+    require(!nosso::MaxwellDrawPacket::build(command, primitive, vertices),
             "draw packet rejects upstream vertex decode faults");
 }
 
