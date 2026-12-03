@@ -55,6 +55,8 @@ public:
         uint64_t indexByteOffset{0};
         uint64_t indexByteSize{0};
         std::vector<uint8_t> indexData{};
+        // Host-side index values decoded from the fetched little-endian GPU bytes.
+        std::vector<uint32_t> decodedIndices{};
     };
     struct ClearCommand {
         uint32_t mask{0};
