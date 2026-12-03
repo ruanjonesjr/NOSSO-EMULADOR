@@ -244,7 +244,7 @@ void testDrawPacketRejectsMissingOrMalformedPosition() {
     nosso::Maxwell3DEngine::DrawCommand command{};
     command.assembledPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles;
     command.assembledIndices = {0, 1, 2};
-    command.decodedVertexAttributes.resize(96);
+    command.decodedVertexAttributes.resize(64);
     std::vector<std::array<float, 4>> positions;
     nosso::Maxwell3DEngine::Primitive primitive{};
     require(!nosso::MaxwellDrawPacket::build(command, primitive, positions) && positions.empty(),
