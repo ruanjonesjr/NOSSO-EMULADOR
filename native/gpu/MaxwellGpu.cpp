@@ -91,6 +91,7 @@ void MaxwellGpu::setClearHandler(ClearHandler handler) {
 }
 
 void MaxwellGpu::reset() noexcept {
+    vertexBuffers_.fill({});
     engine_.reset();
     processor_.reset();
     addressSpace_.clear();
