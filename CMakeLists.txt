@@ -12,6 +12,7 @@ add_library(nosso_cpu_core STATIC
     native/gpu/GpuAddressSpace.cpp
     native/gpu/GpuCommandQueue.cpp
     native/gpu/Maxwell3DEngine.cpp
+    native/gpu/MaxwellGpu.cpp
 )
 target_include_directories(nosso_cpu_core PUBLIC native/core native/gpu)
 target_compile_options(nosso_cpu_core PRIVATE -Wall -Wextra -Wpedantic)
@@ -23,6 +24,10 @@ if(BUILD_TESTING)
     add_executable(nosso_gpu_memory_tests native/tests/GpuAddressSpaceTests.cpp)
     add_executable(nosso_gpu_queue_tests native/tests/GpuCommandQueueTests.cpp)
     add_executable(nosso_maxwell_tests native/tests/Maxwell3DEngineTests.cpp)
+    add_executable(nosso_maxwell_gpu_tests native/tests/MaxwellGpuTests.cpp)
+    target_link_libraries(nosso_maxwell_gpu_tests PRIVATE nosso_cpu_core)
+    target_compile_options(nosso_maxwell_gpu_tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME nosso_maxwell_gpu_tests COMMAND nosso_maxwell_gpu_tests)
     add_executable(nosso_nso_tests native/tests/NsoImageTests.cpp native/fs/NsoImage.cpp native/fs/Lz4Block.cpp native/fs/MemoryByteSource.cpp)
     target_include_directories(nosso_nso_tests PRIVATE native/fs)
     target_compile_options(nosso_nso_tests PRIVATE -Wall -Wextra -Wpedantic)
