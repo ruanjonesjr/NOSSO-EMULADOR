@@ -23,6 +23,17 @@ jobs:
           cmake --build build-native --parallel 2
           ctest --test-dir build-native --output-on-failure
 
+      - name: Install GLSL compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+
+      - name: Compile Vulkan shaders
+        run: |
+          mkdir -p app/src/main/jni/generated
+          glslangValidator -V --vn maxwellProbeVertexSpv -o app/src/main/jni/generated/maxwell_probe_vert.h app/src/main/shaders/maxwell_probe.vert
+          glslangValidator -V --vn maxwellProbeFragmentSpv -o app/src/main/jni/generated/maxwell_probe_frag.h app/src/main/shaders/maxwell_probe.frag
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
