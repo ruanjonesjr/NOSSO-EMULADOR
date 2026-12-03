@@ -166,8 +166,23 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         quickActions.setOrientation(LinearLayout.HORIZONTAL);
         Button open = actionButton("＋  Adicionar arquivo", true, this::openFilePicker);
         quickActions.addView(open, new LinearLayout.LayoutParams(0, dp(54), 1));
-        Button info = actionButton("Sobre o núcleo", false, () -> status.setText(
-                "Núcleo experimental ARM64. Vulkan inicializa a superfície; renderização de comandos Switch ainda está em desenvolvimento."));
+        Button info = actionButton("Testar GPU", false, () -> {
+            status.setText("Executando diagnóstico Vulkan…");
+            nativeExecutor.execute(() -> {
+                String result;
+                try {
+                    result = nativeReady ? nativeGpuSelfTest()
+                            : "Diagnóstico indisponível: a superfície Vulkan ainda não foi inicializada.";
+                } catch (Throwable error) {
+                    result = "Falha no diagnóstico Vulkan: " + error.getMessage();
+                }
+                final String diagnostic = result;
+                runOnUiThread(() -> {
+                    gpuStatus.setText(diagnostic);
+                    status.setText("Diagnóstico concluído");
+                });
+            });
+        });
         LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, dp(54), 1);
         infoParams.leftMargin = dp(8);
         quickActions.addView(info, infoParams);
