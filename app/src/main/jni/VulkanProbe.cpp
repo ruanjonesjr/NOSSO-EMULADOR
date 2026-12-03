@@ -465,7 +465,7 @@ std::string drawFrame() {
     if (!vertices.empty()) {
         const VkDeviceSize bytes = vertices.size() * sizeof(vertices[0]);
         void* mapped = nullptr;
-        result = vkMapMemory(device, geometryMemory, 0, geometryCapacity, 0, &mapped);
+        result = vkMapMemory(device, geometryMemory, 0, VK_WHOLE_SIZE, 0, &mapped);
         if (result != VK_SUCCESS) return errorText("vkMapMemory(geometry)", result);
         std::memcpy(mapped, vertices.data(), static_cast<std::size_t>(bytes));
         if ((geometryMemoryFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
@@ -551,6 +551,8 @@ std::string drawFrame() {
         ? "FRAME_OK: Vulkan apresentou frame; aguardando geometria Maxwell."
         : "FRAME_OK: geometria Maxwell enviada ao vertex buffer e desenhada pelo Vulkan.";
 }
+
+} // namespace
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
