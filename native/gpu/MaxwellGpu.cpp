@@ -1,5 +1,7 @@
 #include "MaxwellGpu.hpp"
 
+#include <utility>
+
 namespace nosso {
 
 MaxwellGpu::MaxwellGpu() noexcept
@@ -7,6 +9,14 @@ MaxwellGpu::MaxwellGpu() noexcept
     processor_.setMethodHandler([this](const GpuCommandProcessor::MethodWrite& write) {
         return engine_.handle(write);
     });
+}
+
+void MaxwellGpu::setDrawHandler(DrawHandler handler) {
+    engine_.setDrawHandler(std::move(handler));
+}
+
+void MaxwellGpu::setClearHandler(ClearHandler handler) {
+    engine_.setClearHandler(std::move(handler));
 }
 
 void MaxwellGpu::reset() noexcept {
