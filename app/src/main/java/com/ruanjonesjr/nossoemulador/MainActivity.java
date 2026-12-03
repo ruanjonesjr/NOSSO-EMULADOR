@@ -40,6 +40,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private TextView status;
     private TextView gpuStatus;
+    private TextView cpuStatus;
     private TextView fileStatus;
     private TextView libraryEmpty;
     private TextView libraryHint;
@@ -52,6 +53,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native String nativeStart(Surface surface);
     private static native String nativeRender();
     private static native String nativeGpuSelfTest();
+    private static native String nativeCpuSelfTest();
     private static native String nativeLoadNso(byte[] data);
     private static native String nativeInspectNspFd(int fd, long size);
     private static native String nativeInspectXciFd(int fd, long size);
@@ -166,7 +168,30 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         quickActions.setOrientation(LinearLayout.HORIZONTAL);
         Button open = actionButton("＋  Adicionar arquivo", true, this::openFilePicker);
         quickActions.addView(open, new LinearLayout.LayoutParams(0, dp(54), 1));
-        Button info = actionButton("Testar GPU", false, () -> {
+        Button info = actionButton("Testar CPU + HLE", false, () -> {
+            status.setText("Executando CPU, memória e serviços HLE…");
+            nativeExecutor.execute(() -> {
+                String result;
+                try {
+                    result = nativeCpuSelfTest();
+                } catch (Throwable error) {
+                    result = "Falha no diagnóstico CPU/HLE: " + error.getMessage();
+                }
+                final String diagnostic = result;
+                runOnUiThread(() -> {
+                    cpuStatus.setText(diagnostic);
+                    status.setText("Diagnóstico CPU concluído");
+                });
+            });
+        });
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, dp(54), 1);
+        infoParams.leftMargin = dp(8);
+        quickActions.addView(info, infoParams);
+        page.addView(quickActions);
+
+        LinearLayout gpuActions = new LinearLayout(this);
+        gpuActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button gpuTest = actionButton("Testar GPU Vulkan", false, () -> {
             status.setText("Executando diagnóstico Vulkan…");
             nativeExecutor.execute(() -> {
                 String result;
@@ -179,14 +204,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 final String diagnostic = result;
                 runOnUiThread(() -> {
                     gpuStatus.setText(diagnostic);
-                    status.setText("Diagnóstico concluído");
+                    status.setText("Diagnóstico GPU concluído");
                 });
             });
         });
-        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, dp(54), 1);
-        infoParams.leftMargin = dp(8);
-        quickActions.addView(info, infoParams);
-        page.addView(quickActions);
+        gpuActions.addView(gpuTest, new LinearLayout.LayoutParams(-1, dp(50)));
+        LinearLayout.LayoutParams gpuActionsParams = new LinearLayout.LayoutParams(-1, -2);
+        gpuActionsParams.topMargin = dp(8);
+        page.addView(gpuActions, gpuActionsParams);
 
         LinearLayout selected = panel();
         LinearLayout.LayoutParams selectedParams = new LinearLayout.LayoutParams(-1, -2);
@@ -219,6 +244,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         bottomParams.topMargin = dp(14);
         page.addView(bottom, bottomParams);
         bottom.addView(text("SISTEMA", 11, MUTED, true));
+        cpuStatus = text("CPU/HLE: aguardando diagnóstico", 13, Color.WHITE, false);
+        LinearLayout.LayoutParams cpuParams = new LinearLayout.LayoutParams(-1, -2);
+        cpuParams.topMargin = dp(7);
+        bottom.addView(cpuStatus, cpuParams);
         gpuStatus = text("Vulkan: inicializando…", 13, Color.WHITE, false);
         LinearLayout.LayoutParams gpuParams = new LinearLayout.LayoutParams(-1, -2);
         gpuParams.topMargin = dp(7);

@@ -1047,6 +1047,64 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
 
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeCpuSelfTest(JNIEnv* env, jclass) {
+    nosso::EmulatorCore core;
+    auto respond = [env](const std::string& message) {
+        return env->NewStringUTF(message.c_str());
+    };
+    if (!core.initialize()) return respond("CPU_HLE_ERRO: inicializacao do nucleo falhou.");
+    if (!core.mapGuestMemory(0x10000, 0x1000, nosso::MemoryPermission::ReadWrite) ||
+        !core.mapGuestMemory(0x20000, 0x1000, nosso::MemoryPermission::ReadWrite)) {
+        core.shutdown();
+        return respond("CPU_HLE_ERRO: mapeamento de memoria convidada falhou.");
+    }
+
+    const std::array<uint32_t, 5> program{{
+        0xD2A00041U, // MOVZ X1, #2, LSL #16
+        0xF2806001U, // MOVK X1, #0x300
+        0xD4000841U, // SVC #0x42 (servico HLE de teste)
+        0xF9000020U, // STR X0, [X1]
+        0xD503201FU  // NOP
+    }};
+    if (!core.loadCode(0x10000, program.data(), sizeof(program))) {
+        core.shutdown();
+        return respond("CPU_HLE_ERRO: escrita do programa de teste falhou.");
+    }
+    auto process = core.findProcess(core.mainProcessId());
+    if (!process || !process->protectMemory(
+            0x10000, 0x1000, nosso::MemoryPermission::ReadExecute)) {
+        core.shutdown();
+        return respond("CPU_HLE_ERRO: protecao RX do codigo falhou.");
+    }
+    constexpr uint64_t expected = 0x123456789ABCDEF0ULL;
+    if (!core.registerSvc(0x42U, [](nosso::hle::SvcContext& context) {
+            context.x[0] = 0x123456789ABCDEF0ULL;
+            return nosso::hle::SvcResult::Handled;
+        }) || !core.start(0x10000, 0x21000)) {
+        core.shutdown();
+        return respond("CPU_HLE_ERRO: registro SVC ou inicializacao da thread falhou.");
+    }
+
+    const auto svc = core.runSlice(3);
+    const auto resumed = core.runSlice(2);
+    uint64_t returnedValue = 0;
+    const bool memoryOk = process->readMemory(0x20300, &returnedValue, sizeof(returnedValue));
+    const bool passed = svc.reason == nosso::CpuStopReason::SupervisorCall &&
+            resumed.reason == nosso::CpuStopReason::BudgetExhausted &&
+            memoryOk && returnedValue == expected;
+    std::ostringstream out;
+    out << (passed ? "CPU_HLE_OK" : "CPU_HLE_ERRO") << "\n";
+    out << "CPU ARM64: " << svc.instructions + resumed.instructions << " instrucoes executadas\n";
+    out << "SVC 0x42: " << (svc.reason == nosso::CpuStopReason::SupervisorCall
+            ? "despachado e retornou" : "falhou") << "\n";
+    out << "Memoria convidada: " << (memoryOk ? "leitura valida" : "falha") << "\n";
+    out << "Retorno HLE em X0 -> STR: 0x" << std::hex << returnedValue << "\n";
+    out << "Escopo: autoteste sintetico do nucleo; nao representa compatibilidade com jogos.";
+    core.shutdown();
+    return respond(out.str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeGpuSelfTest(JNIEnv* env, jclass) {
     maxwellGpuRuntime.reset();
     constexpr uint64_t pushbufferAddress = 0x10000;
