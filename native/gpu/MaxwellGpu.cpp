@@ -51,6 +51,40 @@ bool MaxwellGpu::writePushbuffer(uint64_t gpuAddress, const uint32_t* words,
     return addressSpace_.write(gpuAddress, words, wordCount * sizeof(uint32_t));
 }
 
+bool MaxwellGpu::readVertexBuffer(uint64_t gpuAddress,
+                                    uint32_t firstVertex,
+                                    uint32_t vertexCount,
+                                    uint32_t stride,
+                                    std::vector<uint8_t>& output) const {
+    output.clear();
+    if (vertexCount == 0 || stride == 0) return false;
+
+    const uint64_t first = firstVertex;
+    const uint64_t count = vertexCount;
+    const uint64_t step = stride;
+    if (first > UINT64_MAX / step || count > UINT64_MAX / step)
+        return false;
+
+    const uint64_t offset = first * step;
+    const uint64_t byteCount = count * step;
+    if (gpuAddress > UINT64_MAX - offset ||
+        byteCount > static_cast<uint64_t>(SIZE_MAX))
+        return false;
+
+    const uint64_t address = gpuAddress + offset;
+    try {
+        output.resize(static_cast<std::size_t>(byteCount));
+    } catch (...) {
+        output.clear();
+        return false;
+    }
+    if (!addressSpace_.read(address, output.data(), output.size())) {
+        output.clear();
+        return false;
+    }
+    return true;
+}
+
 MaxwellGpu::SubmitResult MaxwellGpu::submit(uint64_t gpuAddress,
                                             std::size_t wordCount) {
     const auto result = queue_.submit(gpuAddress, wordCount);
