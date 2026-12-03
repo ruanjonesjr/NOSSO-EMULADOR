@@ -240,6 +240,30 @@ void testMaxwellFloatVertexDecode() {
             "decoded position attribute is packed into a draw-ready geometry packet");
 }
 
+void testDrawPacketForwardsColorNormalAndTexcoord() {
+    nosso::Maxwell3DEngine::DrawCommand command{};
+    command.assembledPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles;
+    command.assembledIndices = {0, 1, 2};
+    command.decodedVertexAttributes.resize(96);
+    for (uint32_t attribute = 0; attribute < 4; ++attribute)
+        command.vertexAttributes.push_back({attribute, 0, 0, 1, 7, 16, true, false});
+    for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+        command.decodedVertexAttributes[vertex * 32U + 0U] = {{float(vertex), 1, 2, 1}};
+        command.decodedVertexAttributes[vertex * 32U + 1U] = {{0.1f, 0.2f, 0.3f, 1}};
+        command.decodedVertexAttributes[vertex * 32U + 2U] = {{0, 0, 1, 0}};
+        command.decodedVertexAttributes[vertex * 32U + 3U] = {{0.25f, 0.75f, 0, 1}};
+    }
+    std::vector<nosso::Maxwell3DEngine::RenderVertex> vertices;
+    nosso::Maxwell3DEngine::Primitive primitive{};
+    require(nosso::MaxwellDrawPacket::build(command, primitive, vertices) &&
+            vertices.size() == 3, "four-attribute draw packet built");
+    require(vertices[1].position[0] == 1.0f &&
+            vertices[1].color[2] == 0.3f &&
+            vertices[1].normal[2] == 1.0f &&
+            vertices[1].texcoord[1] == 0.75f,
+            "position, color, normal and texture coordinate survive packet packing");
+}
+
 void testDrawPacketRejectsMissingOrMalformedPosition() {
     nosso::Maxwell3DEngine::DrawCommand command{};
     command.assembledPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles;
@@ -302,6 +326,7 @@ int main() {
     testMaxwellRegistersDriveVertexFetch();
     testPrimitiveAssembly();
     testMaxwellFloatVertexDecode();
+    testDrawPacketForwardsColorNormalAndTexcoord();
     testDrawPacketRejectsMissingOrMalformedPosition();
     testVertexBufferRangeRead();
     testInvalidGpuAddressAndReset();

@@ -205,13 +205,17 @@ bool createGraphicsPipeline(std::string& error) {
         {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
          static_cast<uint32_t>(offsetof(nosso::Maxwell3DEngine::RenderVertex, position))},
         {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
-         static_cast<uint32_t>(offsetof(nosso::Maxwell3DEngine::RenderVertex, color))}
+         static_cast<uint32_t>(offsetof(nosso::Maxwell3DEngine::RenderVertex, color))},
+        {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+         static_cast<uint32_t>(offsetof(nosso::Maxwell3DEngine::RenderVertex, normal))},
+        {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+         static_cast<uint32_t>(offsetof(nosso::Maxwell3DEngine::RenderVertex, texcoord))}
     };
     VkPipelineVertexInputStateCreateInfo vertexInput{
         VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &vertexBinding;
-    vertexInput.vertexAttributeDescriptionCount = 2;
+    vertexInput.vertexAttributeDescriptionCount = 4;
     vertexInput.pVertexAttributeDescriptions = vertexAttributes;
     VkPipelineInputAssemblyStateCreateInfo assembly{
         VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};

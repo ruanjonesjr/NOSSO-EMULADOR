@@ -69,6 +69,8 @@ public:
     struct RenderVertex {
         std::array<float, 4> position{{0, 0, 0, 1}};
         std::array<float, 4> color{{1, 1, 1, 1}};
+        std::array<float, 4> normal{{0, 0, 1, 0}};
+        std::array<float, 4> texcoord{{0, 0, 0, 1}};
     };
     struct DrawCommand {
         bool indexed{false};

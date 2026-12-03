@@ -43,14 +43,15 @@ bool MaxwellDrawPacket::build(
 
     try {
         vertices.reserve(count);
-        bool hasColor = false;
+        bool present[4]{};
         for (const auto& attribute : command.vertexAttributes)
-            if (attribute.active && attribute.index == 1U) hasColor = true;
+            if (attribute.active && attribute.index < 4U) present[attribute.index] = true;
         for (std::size_t vertex = 0; vertex < count; ++vertex) {
             Maxwell3DEngine::RenderVertex packed{};
             packed.position = command.decodedVertexAttributes[vertex * 32U];
-            if (hasColor)
-                packed.color = command.decodedVertexAttributes[vertex * 32U + 1U];
+            if (present[1]) packed.color = command.decodedVertexAttributes[vertex * 32U + 1U];
+            if (present[2]) packed.normal = command.decodedVertexAttributes[vertex * 32U + 2U];
+            if (present[3]) packed.texcoord = command.decodedVertexAttributes[vertex * 32U + 3U];
             vertices.push_back(packed);
         }
     } catch (...) {

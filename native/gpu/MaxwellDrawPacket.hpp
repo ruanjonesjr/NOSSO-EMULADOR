@@ -9,7 +9,7 @@ namespace nosso {
 
 // Converts decoded Maxwell draw-order attributes into a compact host vertex
 // stream. This is a limited bridge, not guest shader translation: attribute
-// zero becomes position and attribute one is optionally forwarded as color.
+// zero becomes position; attributes one, two and three are forwarded as color, normal and texcoord.
 class MaxwellDrawPacket final {
 public:
     static constexpr std::size_t MaxVertices = 1U << 20U;
