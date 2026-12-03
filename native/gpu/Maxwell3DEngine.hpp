@@ -51,6 +51,8 @@ public:
         Viewport viewport{};
         Scissor scissor{};
         IndexBuffer indexBuffer{};
+        uint64_t indexByteOffset{0};
+        uint64_t indexByteSize{0};
     };
     struct ClearCommand {
         uint32_t mask{0};
@@ -76,6 +78,7 @@ private:
     void updateViewport(uint16_t method, uint32_t value);
     void updateScissor(uint16_t method, uint32_t value);
     void updateIndexBuffer(uint16_t method, uint32_t value);
+    bool resolveIndexRange(DrawCommand& command) const noexcept;
 
     std::array<uint32_t, 0x2000> registers_{};
     std::array<Viewport, 16> viewports_{};
