@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 
 namespace nosso {
 
@@ -23,7 +24,12 @@ public:
     };
 
     MaxwellGpu() noexcept;
+    using DrawHandler = Maxwell3DEngine::DrawHandler;
+    using ClearHandler = Maxwell3DEngine::ClearHandler;
+
     void reset() noexcept;
+    void setDrawHandler(DrawHandler handler);
+    void setClearHandler(ClearHandler handler);
 
     bool mapPushbuffer(uint64_t gpuAddress, std::size_t byteSize);
     bool writePushbuffer(uint64_t gpuAddress, const uint32_t* words,
