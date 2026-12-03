@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace nosso {
 
@@ -35,6 +36,11 @@ public:
     bool writePushbuffer(uint64_t gpuAddress, const uint32_t* words,
                          std::size_t wordCount);
     SubmitResult submit(uint64_t gpuAddress, std::size_t wordCount);
+
+    // Reads a contiguous vertex range from GPU virtual memory.
+    bool readVertexBuffer(uint64_t gpuAddress, uint32_t firstVertex,
+                          uint32_t vertexCount, uint32_t stride,
+                          std::vector<uint8_t>& output) const;
 
     const Maxwell3DEngine& engine() const noexcept { return engine_; }
     const GpuCommandProcessor& processor() const noexcept { return processor_; }
