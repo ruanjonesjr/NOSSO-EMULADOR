@@ -47,6 +47,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private TextView libraryEmpty;
     private TextView libraryHint;
     private TextView libraryCount;
+    private LinearLayout libraryEntries;
     private ProgressBar progress;
     private volatile boolean nativeReady;
     private final ExecutorService nativeExecutor = Executors.newSingleThreadExecutor(r ->
@@ -166,6 +167,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
         hintParams.topMargin = dp(6);
         library.addView(libraryHint, hintParams);
+        libraryEntries = column();
+        LinearLayout.LayoutParams entriesParams = new LinearLayout.LayoutParams(-1, -2);
+        entriesParams.topMargin = dp(10);
+        library.addView(libraryEntries, entriesParams);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
         cardParams.bottomMargin = dp(14);
         page.addView(library, cardParams);
@@ -302,13 +307,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         scroll.setFillViewport(true);
         scroll.addView(page);
         setContentView(scroll);
-        String savedName = getPreferences(MODE_PRIVATE).getString("library_name", null);
-        if (savedName != null) {
-            libraryEmpty.setText(savedName);
-            libraryHint.setText("Último arquivo adicionado. Toque em Adicionar arquivo para importar outro.");
-            libraryCount.setText("1 ARQUIVO");
-            fileStatus.setText(savedName);
-        }
+        refreshLibrary();
     }
 
     private String displayName(Uri uri) {
@@ -337,23 +336,63 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 data == null || data.getData() == null) return;
 
         Uri uri = data.getData();
-        String name = displayName(uri);
-        String lower = name.toLowerCase(Locale.ROOT);
-        fileStatus.setText(name);
         try {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) { }
+        rememberLibraryUri(uri);
+        refreshLibrary();
+        inspectUri(uri);
+    }
+
+    private void rememberLibraryUri(Uri uri) {
+        String value = uri.toString();
+        String stored = getPreferences(MODE_PRIVATE).getString("library_uris", "");
+        StringBuilder updated = new StringBuilder(value);
+        if (!stored.isEmpty()) {
+            for (String previous : stored.split("\\n")) {
+                if (previous.isEmpty() || previous.equals(value) || updated.toString().split("\\n").length >= 8)
+                    continue;
+                updated.append('\n').append(previous);
+            }
+        }
         getPreferences(MODE_PRIVATE).edit()
-                .putString("library_name", name)
-                .putString("library_uri", uri.toString())
+                .putString("library_uris", updated.toString())
+                .putString("library_uri", value)
+                .putString("library_name", displayName(uri))
                 .apply();
-        libraryEmpty.setText(name);
-        libraryHint.setText("Arquivo salvo na biblioteca. A inspeção de conteúdo está disponível; a execução de jogos ainda está em desenvolvimento.");
-        libraryCount.setText("1 ARQUIVO");
+    }
+
+    private void refreshLibrary() {
+        String stored = getPreferences(MODE_PRIVATE).getString("library_uris", "");
+        if (stored.isEmpty()) {
+            stored = getPreferences(MODE_PRIVATE).getString("library_uri", "");
+        }
+        String[] entries = stored.isEmpty() ? new String[0] : stored.split("\\n");
+        libraryEntries.removeAllViews();
+        libraryCount.setText(entries.length + (entries.length == 1 ? " ARQUIVO" : " ARQUIVOS"));
+        libraryEmpty.setText(entries.length == 0 ? "Ainda está vazia" : "Arquivos recentes");
+        libraryHint.setText(entries.length == 0
+                ? "Adicione NSP, XCI ou NSO para conferir sua estrutura e seus metadados."
+                : "Toque em um item para reabrir e inspecionar o arquivo. A execução de jogos ainda não está disponível.");
+        for (String value : entries) {
+            if (value.isEmpty()) continue;
+            Uri uri = Uri.parse(value);
+            String name = displayName(uri);
+            Button entry = actionButton(name, false, () -> inspectUri(uri));
+            LinearLayout.LayoutParams entryParams = new LinearLayout.LayoutParams(-1, dp(44));
+            entryParams.topMargin = dp(5);
+            libraryEntries.addView(entry, entryParams);
+        }
+    }
+
+    private void inspectUri(Uri uri) {
+        String name = displayName(uri);
+        String lower = name.toLowerCase(Locale.ROOT);
+        fileStatus.setText(name);
         final boolean isNsp = lower.endsWith(".nsp");
         final boolean isXci = lower.endsWith(".xci");
         if (!isNsp && !isXci && !lower.endsWith(".nso")) {
-            status.setText("Formato não suportado. Selecione um NSP para inventário de conteúdo ou um NSO para teste do carregador.");
+            status.setText("Formato não suportado. Selecione NSP, XCI ou NSO.");
             progress.setVisibility(View.GONE);
             return;
         }
@@ -369,9 +408,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             try {
                 if (isNsp || isXci) {
                     try (ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r")) {
-                        if (descriptor == null) throw new IllegalStateException("Não foi possível abrir o NSP.");
+                        if (descriptor == null) throw new IllegalStateException("Não foi possível abrir o arquivo.");
                         long fileSize = Os.fstat(descriptor.getFileDescriptor()).st_size;
-                        if (fileSize < 16) throw new IllegalArgumentException("NSP vazio ou pequeno demais.");
+                        if (fileSize < 16) throw new IllegalArgumentException("Arquivo vazio ou pequeno demais.");
                         message = isNsp
                                 ? nativeInspectNspFd(descriptor.getFd(), fileSize)
                                 : nativeInspectXciFd(descriptor.getFd(), fileSize);
