@@ -16,7 +16,7 @@ public:
     static constexpr uint32_t ClassMaxwellB = 0xB197;
 
     enum class Primitive : uint8_t {
-        Points, Lines, LineStrip, Triangles, TriangleStrip, TriangleFan
+        Points, Lines, LineStrip, Triangles, TriangleStrip, TriangleFan, LineLoop
     };
 
     struct Viewport {
