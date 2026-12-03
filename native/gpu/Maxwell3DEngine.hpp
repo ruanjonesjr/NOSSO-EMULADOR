@@ -41,6 +41,12 @@ public:
         IndexType type{IndexType::None};
         bool valid{false};
     };
+    struct VertexStream {
+        uint32_t slot{0};
+        uint32_t firstVertex{0};
+        uint32_t stride{0};
+        std::vector<uint8_t> data{};
+    };
     struct DrawCommand {
         bool indexed{false};
         IndexType indexType{IndexType::None};
