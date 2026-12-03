@@ -418,50 +418,6 @@ void testInvalidGpuAddressAndReset() {
     require(gpu.engine().drawCount() == 0, "reset clears Maxwell engine state");
 }
 }
-int main() {
-    testPushbufferToMaxwellDraw();
-    testIndexedDrawFetchesGpuMemory();
-    testMaxwellRegistersDriveVertexFetch();
-    testDepthStateFlowsThroughGpuCommandQueue();
-    testScissorOffsetAndExtentFlowThroughMaxwellQueue();
-    testScissorRejectsInvertedBoundsWithoutUnsignedWrap();
-    testPrimitiveAssembly();
-    testMaxwellFloatVertexDecode();
-    testDrawPacketForwardsColorNormalAndTexcoord();
-    testDrawPacketBuildsPointLineAndTriangleLists();
-    testDrawPacketRejectsMissingOrMalformedPosition();
-    testVertexBufferRangeRead();
-    testInvalidGpuAddressAndReset();
-    std::cout << "Integrated Maxwell GPU tests passed\n";
-    return 0;
-}
-
-    nosso::MaxwellGpu gpu;
-    constexpr uint64_t push = 0x2A000;
-    require(gpu.mapPushbuffer(push, 0x1000), "scissor pushbuffer mapped");
-
-    nosso::Maxwell3DEngine::DrawCommand captured{};
-    gpu.setDrawHandler([&](const auto& command) { captured = command; });
-    const std::array<uint32_t, 8> words{{
-        packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
-        packet(1, 3, 2, 0x0E00 / 4),
-        1U,
-        (100U << 16U) | 10U,
-        (50U << 16U) | 20U,
-        packet(1, 1, 2, 0x1214 / 4),
-        (4U << 28U) | (3U << 16U)
-    }};
-    require(gpu.writePushbuffer(push, words.data(), words.size()),
-            "scissor and draw methods written to FIFO");
-    const auto result = gpu.submit(push, words.size());
-    require(result.success && result.drawCount == 1,
-            "scissor-configured draw traverses the integrated Maxwell queue");
-    require(captured.scissor.valid && captured.scissor.enabled,
-            "draw captures an enabled valid scissor rectangle");
-    require(captured.scissor.x == 10 && captured.scissor.y == 20 &&
-            captured.scissor.width == 90 && captured.scissor.height == 30,
-            "scissor registers decode minimum and maximum bounds into extents");
-}
 
 void testPrimitiveAssembly() {
     nosso::MaxwellGpu gpu;
@@ -656,6 +612,7 @@ int main() {
     testPushbufferToMaxwellDraw();
     testIndexedDrawFetchesGpuMemory();
     testMaxwellRegistersDriveVertexFetch();
+    testDepthStateFlowsThroughGpuCommandQueue();
     testScissorOffsetAndExtentFlowThroughMaxwellQueue();
     testPrimitiveAssembly();
     testMaxwellFloatVertexDecode();
