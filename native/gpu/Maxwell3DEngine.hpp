@@ -63,6 +63,9 @@ public:
         std::vector<uint8_t> indexData{};
         // Host-side index values decoded from the fetched little-endian GPU bytes.
         std::vector<uint32_t> decodedIndices{};
+        // Vertex bytes fetched by the GPU runtime for this draw.
+        std::vector<VertexStream> vertexStreams{};
+        bool vertexFetchFault{false};
     };
     struct ClearCommand {
         uint32_t mask{0};
