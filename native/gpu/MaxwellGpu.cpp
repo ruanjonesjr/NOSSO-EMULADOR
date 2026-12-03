@@ -25,7 +25,7 @@ MaxwellGpu::MaxwellGpu() noexcept
 }
 
 void MaxwellGpu::setDrawHandler(DrawHandler handler) {
-    engine_.setDrawHandler(std::move(handler));
+    drawHandler_ = std::move(handler);
 }
 
 void MaxwellGpu::setClearHandler(ClearHandler handler) {
