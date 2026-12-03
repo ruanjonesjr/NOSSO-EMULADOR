@@ -39,6 +39,36 @@ void testViewportAndScissor() {
             "scissor bounds decoded");
 }
 
+
+void testIndexedDrawDecoding() {
+    nosso::Maxwell3DEngine engine;
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    engine.setDrawHandler([&](const auto& draw) { captured = draw; });
+    const uint32_t triangle = (4U << 28U) | (72U << 16U) | 11U;
+    require(engine.handle({0, 0x17E4 / 4, triangle,
+            nosso::Maxwell3DEngine::ClassMaxwellB}), "32-bit indexed draw accepted");
+    require(captured.indexed && captured.indexType ==
+            nosso::Maxwell3DEngine::IndexType::UInt32,
+            "32-bit index type decoded");
+    require(captured.firstIndex == 11 && captured.vertexCount == 72 &&
+            captured.primitive == nosso::Maxwell3DEngine::Primitive::Triangles,
+            "indexed draw range and topology decoded");
+
+    const uint32_t draw16 = (5U << 28U) | (24U << 16U) | 3U;
+    engine.handle({0, 0x17E8 / 4, draw16,
+            nosso::Maxwell3DEngine::ClassMaxwellB});
+    require(captured.indexType == nosso::Maxwell3DEngine::IndexType::UInt16 &&
+            captured.firstIndex == 3 && captured.vertexCount == 24,
+            "16-bit indexed draw decoded");
+
+    const uint32_t draw8 = (4U << 28U) | (9U << 16U) | 2U;
+    engine.handle({0, 0x17EC / 4, draw8,
+            nosso::Maxwell3DEngine::ClassMaxwellB});
+    require(captured.indexType == nosso::Maxwell3DEngine::IndexType::UInt8 &&
+            captured.firstIndex == 2 && captured.vertexCount == 9,
+            "8-bit indexed draw decoded");
+}
+
 void testDrawBeginEndDecoding() {
     nosso::Maxwell3DEngine engine;
     nosso::Maxwell3DEngine::DrawCommand captured{};
@@ -95,6 +125,7 @@ int main() {
     testViewportAndScissor();
     testDrawClearAndClassFilter();
     testDrawBeginEndDecoding();
+    testIndexedDrawDecoding();
     std::cout << "Maxwell 3D engine tests passed\n";
     return 0;
 }
