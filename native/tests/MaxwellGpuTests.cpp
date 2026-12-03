@@ -264,6 +264,30 @@ void testDrawPacketForwardsColorNormalAndTexcoord() {
             "position, color, normal and texture coordinate survive packet packing");
 }
 
+void testDrawPacketBuildsPointLineAndTriangleLists() {
+    const auto build = [](nosso::Maxwell3DEngine::Primitive source,
+                          std::vector<uint32_t> indices,
+                          nosso::Maxwell3DEngine::Primitive expected,
+                          std::size_t expectedCount) {
+        nosso::Maxwell3DEngine::DrawCommand command{};
+        command.assembledPrimitive = source;
+        command.assembledIndices = std::move(indices);
+        command.vertexAttributes.push_back({0, 0, 0, 1, 7, 16, true, false});
+        command.decodedVertexAttributes.resize(command.assembledIndices.size() * 32U);
+        for (std::size_t i = 0; i < command.assembledIndices.size(); ++i)
+            command.decodedVertexAttributes[i * 32U] = {{float(i), 0, 0, 1}};
+        std::vector<nosso::Maxwell3DEngine::RenderVertex> vertices;
+        nosso::Maxwell3DEngine::Primitive primitive{};
+        require(nosso::MaxwellDrawPacket::build(command, primitive, vertices),
+                "supported Maxwell list topology packed");
+        require(primitive == expected && vertices.size() == expectedCount,
+                "draw packet preserves point, line or triangle list topology");
+    };
+    build(nosso::Maxwell3DEngine::Primitive::Points, {0, 1}, nosso::Maxwell3DEngine::Primitive::Points, 2);
+    build(nosso::Maxwell3DEngine::Primitive::Lines, {0, 1, 2, 3}, nosso::Maxwell3DEngine::Primitive::Lines, 4);
+    build(nosso::Maxwell3DEngine::Primitive::Triangles, {0, 1, 2}, nosso::Maxwell3DEngine::Primitive::Triangles, 3);
+}
+
 void testDrawPacketRejectsMissingOrMalformedPosition() {
     nosso::Maxwell3DEngine::DrawCommand command{};
     command.assembledPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles;
@@ -327,6 +351,7 @@ int main() {
     testPrimitiveAssembly();
     testMaxwellFloatVertexDecode();
     testDrawPacketForwardsColorNormalAndTexcoord();
+    testDrawPacketBuildsPointLineAndTriangleLists();
     testDrawPacketRejectsMissingOrMalformedPosition();
     testVertexBufferRangeRead();
     testInvalidGpuAddressAndReset();

@@ -38,7 +38,7 @@ VkQueue graphicsQueue = VK_NULL_HANDLE;
 VkSwapchainKHR swapchain = VK_NULL_HANDLE;
 VkRenderPass renderPass = VK_NULL_HANDLE;
 VkPipelineLayout graphicsPipelineLayout = VK_NULL_HANDLE;
-VkPipeline graphicsPipeline = VK_NULL_HANDLE;
+std::array<VkPipeline, 3> graphicsPipelines{{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}};
 VkBuffer geometryBuffer = VK_NULL_HANDLE;
 VkDeviceMemory geometryMemory = VK_NULL_HANDLE;
 VkDeviceSize geometryCapacity = 4U * 1024U * 1024U;
@@ -47,6 +47,7 @@ std::mutex geometryMutex;
 std::vector<nosso::Maxwell3DEngine::RenderVertex> pendingGeometry;
 nosso::Maxwell3DEngine::Viewport pendingViewport{};
 nosso::Maxwell3DEngine::Scissor pendingScissor{};
+nosso::Maxwell3DEngine::Primitive pendingPrimitive{nosso::Maxwell3DEngine::Primitive::Triangles};
 VkCommandPool commandPool = VK_NULL_HANDLE;
 VkSemaphore imageAvailable = VK_NULL_HANDLE;
 VkSemaphore renderFinished = VK_NULL_HANDLE;
@@ -124,7 +125,8 @@ void destroyBackend() {
             if (item != VK_NULL_HANDLE) vkDestroyFramebuffer(device, item, nullptr);
         for (VkImageView item : imageViews)
             if (item != VK_NULL_HANDLE) vkDestroyImageView(device, item, nullptr);
-        if (graphicsPipeline) vkDestroyPipeline(device, graphicsPipeline, nullptr);
+        for (VkPipeline pipeline : graphicsPipelines)
+            if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
         if (geometryBuffer) vkDestroyBuffer(device, geometryBuffer, nullptr);
         if (geometryMemory) vkFreeMemory(device, geometryMemory, nullptr);
         if (graphicsPipelineLayout) vkDestroyPipelineLayout(device, graphicsPipelineLayout, nullptr);
@@ -148,11 +150,11 @@ void destroyBackend() {
     swapchain = VK_NULL_HANDLE;
     renderPass = VK_NULL_HANDLE;
     graphicsPipelineLayout = VK_NULL_HANDLE;
-    graphicsPipeline = VK_NULL_HANDLE;
+    graphicsPipelines = {{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}};
     geometryBuffer = VK_NULL_HANDLE;
     geometryMemory = VK_NULL_HANDLE;
     geometryMemoryFlags = 0;
-    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); pendingViewport = {}; pendingScissor = {}; }
+    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); pendingViewport = {}; pendingScissor = {}; pendingPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles; }
     commandPool = VK_NULL_HANDLE;
     imageAvailable = VK_NULL_HANDLE;
     renderFinished = VK_NULL_HANDLE;
@@ -258,6 +260,11 @@ bool createGraphicsPipeline(std::string& error) {
     result = vkCreatePipelineLayout(device, &layoutInfo, nullptr,
                                     &graphicsPipelineLayout);
     if (result == VK_SUCCESS) {
+        const VkPrimitiveTopology topologies[] = {
+            VK_PRIMITIVE_TOPOLOGY_POINT_LIST,
+            VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+            VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+        };
         VkGraphicsPipelineCreateInfo pipelineInfo{
             VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
         pipelineInfo.stageCount = 2;
@@ -272,8 +279,11 @@ bool createGraphicsPipeline(std::string& error) {
         pipelineInfo.layout = graphicsPipelineLayout;
         pipelineInfo.renderPass = renderPass;
         pipelineInfo.subpass = 0;
-        result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
-                                           &pipelineInfo, nullptr, &graphicsPipeline);
+        for (std::size_t i = 0; i < 3 && result == VK_SUCCESS; ++i) {
+            assembly.topology = topologies[i];
+            result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+                &pipelineInfo, nullptr, &graphicsPipelines[i]);
+        }
     }
 
     vkDestroyShaderModule(device, fragmentShader, nullptr);
@@ -465,11 +475,13 @@ std::string drawFrame() {
     std::vector<nosso::Maxwell3DEngine::RenderVertex> vertices;
     nosso::Maxwell3DEngine::Viewport guestViewport{};
     nosso::Maxwell3DEngine::Scissor guestScissor{};
+    nosso::Maxwell3DEngine::Primitive guestPrimitive{nosso::Maxwell3DEngine::Primitive::Triangles};
     {
         std::lock_guard<std::mutex> lock(geometryMutex);
         vertices = pendingGeometry;
         guestViewport = pendingViewport;
         guestScissor = pendingScissor;
+        guestPrimitive = pendingPrimitive;
     }
     if (vertices.size() > geometryCapacity / sizeof(vertices[0]) ||
         vertices.size() > static_cast<std::size_t>(UINT32_MAX))
@@ -510,7 +522,11 @@ std::string drawFrame() {
     render.clearValueCount = 1;
     render.pClearValues = &clear;
     vkCmdBeginRenderPass(command, &render, VK_SUBPASS_CONTENTS_INLINE);
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline);
+    const std::size_t pipelineIndex = guestPrimitive == nosso::Maxwell3DEngine::Primitive::Points ? 0U :
+        guestPrimitive == nosso::Maxwell3DEngine::Primitive::Lines ? 1U : 2U;
+    if (pipelineIndex >= graphicsPipelines.size() || !graphicsPipelines[pipelineIndex])
+        return "ERRO: pipeline Vulkan nao existe para a topologia Maxwell.";
+    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipelines[pipelineIndex]);
     VkViewport viewport{};
     viewport.width = static_cast<float>(swapchainExtent.width);
     viewport.height = static_cast<float>(swapchainExtent.height);
@@ -545,7 +561,12 @@ std::string drawFrame() {
     }
     vkCmdSetViewport(command, 0, 1, &viewport);
     vkCmdSetScissor(command, 0, 1, &scissor);
-    if (vertices.size() >= 3U && (vertices.size() % 3U) == 0U) {
+    const bool validPrimitiveCount = guestPrimitive == nosso::Maxwell3DEngine::Primitive::Points
+        ? !vertices.empty()
+        : guestPrimitive == nosso::Maxwell3DEngine::Primitive::Lines
+            ? vertices.size() >= 2U && (vertices.size() % 2U) == 0U
+            : vertices.size() >= 3U && (vertices.size() % 3U) == 0U;
+    if (validPrimitiveCount) {
         const VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(command, 0, 1, &geometryBuffer, &offset);
         vkCmdDraw(command, static_cast<uint32_t>(vertices.size()), 1, 0, 0);
@@ -586,7 +607,7 @@ std::string drawFrame() {
     if (result != VK_SUCCESS) return errorText("vkQueuePresentKHR", result);
     return vertices.empty()
         ? "FRAME_OK: Vulkan apresentou frame; aguardando geometria Maxwell."
-        : "FRAME_OK: geometria Maxwell com posicao/cor enviada ao vertex buffer Vulkan.";
+        : "FRAME_OK: geometria Maxwell enviada ao pipeline Vulkan (pontos/linhas/triangulos).";
 }
 
 } // namespace
@@ -596,14 +617,20 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         JNIEnv* env, jclass, jobject javaSurface) {
     destroyBackend();
     maxwellGpuRuntime.setDrawHandler([](const nosso::Maxwell3DEngine::DrawCommand& command) {
-        if (!command.renderPacketValid ||
-            command.renderPrimitive != nosso::Maxwell3DEngine::Primitive::Triangles ||
-            command.renderVertices.size() < 3U ||
-            (command.renderVertices.size() % 3U) != 0U) return;
+        if (!command.renderPacketValid) return;
+        const std::size_t count = command.renderVertices.size();
+        const bool validCount = command.renderPrimitive == nosso::Maxwell3DEngine::Primitive::Points
+            ? count != 0U
+            : command.renderPrimitive == nosso::Maxwell3DEngine::Primitive::Lines
+                ? count >= 2U && (count % 2U) == 0U
+                : command.renderPrimitive == nosso::Maxwell3DEngine::Primitive::Triangles
+                    ? count >= 3U && (count % 3U) == 0U : false;
+        if (!validCount) return;
         std::lock_guard<std::mutex> lock(geometryMutex);
         pendingGeometry = command.renderVertices;
         pendingViewport = command.viewport;
         pendingScissor = command.scissor;
+        pendingPrimitive = command.renderPrimitive;
     });
     nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
     if (!nativeWindow) {
