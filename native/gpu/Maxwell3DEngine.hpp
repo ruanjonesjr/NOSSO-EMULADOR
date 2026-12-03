@@ -38,6 +38,7 @@ public:
         IndexType indexType{IndexType::None};
         Primitive primitive{Primitive::Triangles};
         uint32_t firstVertex{0};
+        uint32_t firstIndex{0};
         uint32_t vertexCount{0};
         uint32_t instanceCount{1};
         Viewport viewport{};
