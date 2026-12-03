@@ -9,6 +9,9 @@ constexpr uint16_t MethodViewportBase = 0x0A00 / 4;
 constexpr uint16_t MethodScissorBase = 0x0E00 / 4;
 constexpr uint16_t MethodDrawVertexArray = 0x0D78 / 4;
 constexpr uint16_t MethodDrawVertexArrayBeginEnd = 0x1214 / 4;
+constexpr uint16_t MethodDrawIndex32 = 0x17E4 / 4;
+constexpr uint16_t MethodDrawIndex16 = 0x17E8 / 4;
+constexpr uint16_t MethodDrawIndex8 = 0x17EC / 4;
 constexpr uint16_t MethodClearSurface = 0x19D0 / 4;
 constexpr uint16_t MethodNoOperation = 0x0100 / 4;
 constexpr uint16_t MethodWaitForIdle = 0x0110 / 4;
@@ -114,6 +117,36 @@ bool Maxwell3DEngine::handle(const GpuCommandProcessor::MethodWrite& write) {
     if (write.method >= MethodScissorBase &&
         write.method < MethodScissorBase + 16 * 4) {
         updateScissor(write.method, write.value);
+        return true;
+    }
+
+    if (write.method == MethodDrawIndex32 ||
+        write.method == MethodDrawIndex16 ||
+        write.method == MethodDrawIndex8) {
+        DrawCommand command{};
+        command.indexed = true;
+        command.indexType = write.method == MethodDrawIndex32 ? IndexType::UInt32 :
+            write.method == MethodDrawIndex16 ? IndexType::UInt16 : IndexType::UInt8;
+        command.firstIndex = write.value & 0xFFFFU;
+        command.vertexCount = (write.value >> 16U) & 0x0FFFU;
+        const uint32_t topology = write.value >> 28U;
+        switch (topology) {
+            case 0: command.primitive = Primitive::Points; break;
+            case 1: command.primitive = Primitive::Lines; break;
+            case 2: command.primitive = Primitive::LineLoop; break;
+            case 3: command.primitive = Primitive::LineStrip; break;
+            case 4: command.primitive = Primitive::Triangles; break;
+            case 5: command.primitive = Primitive::TriangleStrip; break;
+            case 6: command.primitive = Primitive::TriangleFan; break;
+            default:
+                ++ignoredMethodCount_;
+                return false;
+        }
+        if (command.vertexCount == 0) return true;
+        command.viewport = viewports_[0];
+        command.scissor = scissors_[0];
+        ++drawCount_;
+        if (drawHandler_) drawHandler_(command);
         return true;
     }
 
