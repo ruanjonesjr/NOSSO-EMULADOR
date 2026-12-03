@@ -173,20 +173,16 @@ void Maxwell3DEngine::updateScissor(uint16_t method, uint32_t value) {
     Scissor& sc = scissors_[index];
     switch (field) {
         case 0: sc.enabled = (value & 1U) != 0; break;
-        case 1: {
-            const uint32_t minX = value & 0xFFFFU;
-            const uint32_t maxX = value >> 16U;
-            sc.x = static_cast<int32_t>(minX);
-            sc.width = maxX >= minX ? maxX - minX : 0;
+        case 1:
+            // NV scissor registers encode offset in the low half and extent
+            // in the high half; the high half is not an inclusive maximum.
+            sc.x = static_cast<int32_t>(value & 0xFFFFU);
+            sc.width = value >> 16U;
             break;
-        }
-        case 2: {
-            const uint32_t minY = value & 0xFFFFU;
-            const uint32_t maxY = value >> 16U;
-            sc.y = static_cast<int32_t>(minY);
-            sc.height = maxY >= minY ? maxY - minY : 0;
+        case 2:
+            sc.y = static_cast<int32_t>(value & 0xFFFFU);
+            sc.height = value >> 16U;
             break;
-        }
         default: break;
     }
     sc.valid = true;

@@ -155,6 +155,34 @@ void testMaxwellRegistersDriveVertexFetch() {
             "valid register-defined vertex layout does not fault");
 }
 
+void testScissorOffsetAndExtentFlowThroughMaxwellQueue() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t push = 0x2A000;
+    require(gpu.mapPushbuffer(push, 0x1000), "scissor pushbuffer mapped");
+
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    gpu.setDrawHandler([&](const auto& command) { captured = command; });
+    const std::array<uint32_t, 8> words{{
+        packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
+        packet(1, 3, 2, 0x0E00 / 4),
+        1U,
+        (100U << 16U) | 10U,
+        (50U << 16U) | 20U,
+        packet(1, 1, 2, 0x1214 / 4),
+        (4U << 28U) | (3U << 16U)
+    }};
+    require(gpu.writePushbuffer(push, words.data(), words.size()),
+            "scissor and draw methods written to FIFO");
+    const auto result = gpu.submit(push, words.size());
+    require(result.success && result.drawCount == 1,
+            "scissor-configured draw traverses the integrated Maxwell queue");
+    require(captured.scissor.valid && captured.scissor.enabled,
+            "draw captures an enabled valid scissor rectangle");
+    require(captured.scissor.x == 10 && captured.scissor.y == 20 &&
+            captured.scissor.width == 100 && captured.scissor.height == 50,
+            "scissor low halves decode offsets and high halves decode extents");
+}
+
 void testPrimitiveAssembly() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t push = 0x18000;
@@ -348,6 +376,7 @@ int main() {
     testPushbufferToMaxwellDraw();
     testIndexedDrawFetchesGpuMemory();
     testMaxwellRegistersDriveVertexFetch();
+    testScissorOffsetAndExtentFlowThroughMaxwellQueue();
     testPrimitiveAssembly();
     testMaxwellFloatVertexDecode();
     testDrawPacketForwardsColorNormalAndTexcoord();
