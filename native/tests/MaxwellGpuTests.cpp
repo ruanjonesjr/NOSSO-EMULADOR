@@ -180,6 +180,27 @@ void testScissorRejectsInvertedBoundsWithoutUnsignedWrap() {
             "inverted maximum bounds become empty extents rather than wrapping");
 }
 
+void testDepthStateFlowsThroughGpuCommandQueue() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t push = 0x2C000;
+    require(gpu.mapPushbuffer(push, 0x1000), "depth state pushbuffer mapped");
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    gpu.setDrawHandler([&](const auto& command) { captured = command; });
+    const std::array<uint32_t, 10> words{{
+        packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
+        packet(1, 1, 2, 0x12CC / 4), 1U,
+        packet(1, 1, 2, 0x12E8 / 4), 1U,
+        packet(1, 1, 2, 0x130C / 4), 2U,
+        packet(1, 1, 2, 0x1214 / 4), (4U << 28U) | (3U << 16U)
+    }};
+    require(gpu.writePushbuffer(push, words.data(), words.size()), "depth commands written");
+    const auto result = gpu.submit(push, words.size());
+    require(result.success && result.drawCount == 1, "depth draw traverses GPU queue");
+    require(captured.depth.testEnabled && captured.depth.writeEnabled &&
+            captured.depth.compare == nosso::Maxwell3DEngine::CompareOp::Less,
+            "D3D LESS survives FIFO decode and draw snapshot");
+}
+
 void testScissorOffsetAndExtentFlowThroughMaxwellQueue() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t push = 0x2A000;
@@ -401,6 +422,7 @@ int main() {
     testPushbufferToMaxwellDraw();
     testIndexedDrawFetchesGpuMemory();
     testMaxwellRegistersDriveVertexFetch();
+    testDepthStateFlowsThroughGpuCommandQueue();
     testScissorOffsetAndExtentFlowThroughMaxwellQueue();
     testScissorRejectsInvertedBoundsWithoutUnsignedWrap();
     testPrimitiveAssembly();

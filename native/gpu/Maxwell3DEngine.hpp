@@ -33,6 +33,12 @@ public:
         bool enabled{false};
         bool valid{false};
     };
+    enum class CompareOp : uint8_t { Never, Less, Equal, LessOrEqual, Greater, NotEqual, GreaterOrEqual, Always };
+    struct DepthState {
+        bool testEnabled{false};
+        bool writeEnabled{false};
+        CompareOp compare{CompareOp::LessOrEqual};
+    };
     enum class IndexType : uint8_t { None, UInt8, UInt16, UInt32 };
     struct IndexBuffer {
         uint64_t address{0};
@@ -82,6 +88,7 @@ public:
         uint32_t instanceCount{1};
         Viewport viewport{};
         Scissor scissor{};
+        DepthState depth{};
         IndexBuffer indexBuffer{};
         uint64_t indexByteOffset{0};
         uint64_t indexByteSize{0};
@@ -127,6 +134,7 @@ private:
     static float asFloat(uint32_t bits) noexcept;
     void updateViewport(uint16_t method, uint32_t value);
     void updateScissor(uint16_t method, uint32_t value);
+    void updateDepthState(uint16_t method, uint32_t value) noexcept;
     void updateIndexBuffer(uint16_t method, uint32_t value);
     bool resolveIndexRange(DrawCommand& command) const noexcept;
     void updateVertexAttribute(uint16_t method, uint32_t value) noexcept;
@@ -140,6 +148,7 @@ private:
     std::array<VertexAttribute, 32> vertexAttributes_{};
     std::array<VertexStreamBinding, 32> vertexStreamBindings_{};
     IndexBuffer indexBuffer_{};
+    DepthState depthState_{};
     DrawHandler drawHandler_{};
     ClearHandler clearHandler_{};
     uint64_t drawCount_{0};

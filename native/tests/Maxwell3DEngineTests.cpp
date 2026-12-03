@@ -40,6 +40,28 @@ void testViewportAndScissor() {
 }
 
 
+void testDepthStateRegisterDecodeAndReset() {
+    nosso::Maxwell3DEngine engine;
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    engine.setDrawHandler([&](const auto& draw) { captured = draw; });
+    const uint32_t cls = nosso::Maxwell3DEngine::ClassMaxwellB;
+    require(engine.handle({0, 0x12CC / 4, 1U, cls}), "depth test enable accepted");
+    require(engine.handle({0, 0x12E8 / 4, 1U, cls}), "depth write enable accepted");
+    require(engine.handle({0, 0x130C / 4, 0x203U, cls}), "OpenGL LEQUAL accepted");
+    require(engine.handle({0, 0x1214 / 4, (4U << 28U) | (3U << 16U), cls}), "depth draw dispatched");
+    require(captured.depth.testEnabled && captured.depth.writeEnabled &&
+            captured.depth.compare == nosso::Maxwell3DEngine::CompareOp::LessOrEqual,
+            "depth state snapshotted into draw");
+    require(engine.handle({0, 0x130C / 4, 4U, cls}), "D3D LEQUAL accepted");
+    require(engine.handle({0, 0x1214 / 4, (4U << 28U) | (3U << 16U), cls}), "second depth draw dispatched");
+    require(captured.depth.compare == nosso::Maxwell3DEngine::CompareOp::LessOrEqual,
+            "D3D and OpenGL compare encodings normalize identically");
+    require(!engine.handle({0, 0x130C / 4, 0x99U, cls}), "invalid depth compare rejected");
+    engine.reset();
+    require(engine.handle({0, 0x1214 / 4, (4U << 28U) | (3U << 16U), cls}), "draw accepted after reset");
+    require(!captured.depth.testEnabled && !captured.depth.writeEnabled, "reset disables depth test and writes");
+}
+
 void testIndexedDrawDecoding() {
     nosso::Maxwell3DEngine engine;
     nosso::Maxwell3DEngine::DrawCommand captured{};
@@ -141,6 +163,7 @@ void testDrawClearAndClassFilter() {
 }
 int main() {
     testViewportAndScissor();
+    testDepthStateRegisterDecodeAndReset();
     testDrawClearAndClassFilter();
     testDrawBeginEndDecoding();
     testIndexedDrawDecoding();
