@@ -51,6 +51,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private static native String nativeStart(Surface surface);
     private static native String nativeRender();
+    private static native String nativeGpuSelfTest();
     private static native String nativeLoadNso(byte[] data);
     private static native String nativeInspectNspFd(int fd, long size);
     private static native String nativeInspectXciFd(int fd, long size);
@@ -326,7 +327,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             try {
                 result = nativeStart(holder.getSurface());
                 nativeReady = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
-                if (nativeReady) result = result + "\n" + nativeRender();
+                if (nativeReady) result = result + "\n" + nativeRender() + "\n" + nativeGpuSelfTest();
             } catch (Throwable error) {
                 result = "Falha ao iniciar Vulkan: " + error;
                 nativeReady = false;
