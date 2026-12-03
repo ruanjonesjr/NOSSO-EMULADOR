@@ -235,7 +235,7 @@ void testMaxwellFloatVertexDecode() {
             "decoded vertices preserve assembled draw order");
     require(captured.renderPacketValid && captured.renderPositions.size() == 3 &&
             captured.renderPositions[0][0] == 1.0f &&
-            captured.renderPositions[1][2] == 9.0f &&
+            captured.renderPositions[2][2] == 11.0f &&
             captured.renderPrimitive == nosso::Maxwell3DEngine::Primitive::Triangles,
             "decoded position attribute is packed into a draw-ready geometry packet");
 }
