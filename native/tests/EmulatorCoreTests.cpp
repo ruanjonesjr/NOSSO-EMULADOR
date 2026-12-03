@@ -24,7 +24,7 @@ void testCoreSvcExecutionAndGuestMemory() {
             "map guest executable page");
     require(core.mapGuestMemory(0x20000, 0x1000, nosso::MemoryPermission::ReadWrite),
             "map guest stack page");
-    const std::array<uint32_t, 4> code{{
+    const std::array<uint32_t, 5> code{{
         0xD2A00041U, // MOVZ X1, #2, LSL #16
         0xF2806001U, // MOVK X1, #0x300
         0xD4000841U, // SVC #0x42
