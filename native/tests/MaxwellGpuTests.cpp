@@ -81,7 +81,7 @@ void testIndexedDrawFetchesGpuMemory() {
 void testVertexBufferRangeRead() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t base = 0x30000;
-    require(gpu.mapPushbuffer(base, 16), "vertex buffer mapping created");
+    require(gpu.mapPushbuffer(base, 0x1000), "vertex buffer mapping created");
     const std::array<uint32_t, 4> vertices{{0x11111111U, 0x22222222U,
                                             0x33333333U, 0x44444444U}};
     require(gpu.writePushbuffer(base, vertices.data(), vertices.size()),
@@ -96,7 +96,7 @@ void testVertexBufferRangeRead() {
 
     require(!gpu.readVertexBuffer(base, 0, 0, 4, bytes) && bytes.empty(),
             "zero vertex count rejected");
-    require(!gpu.readVertexBuffer(base, 3, 2, 4, bytes) && bytes.empty(),
+    require(!gpu.readVertexBuffer(base, 1023, 2, 4, bytes) && bytes.empty(),
             "out-of-range vertex read rejected");
     require(!gpu.readVertexBuffer(UINT64_MAX - 3, 2, 2, 4, bytes) &&
             bytes.empty(), "overflowing GPU address rejected");
