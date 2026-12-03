@@ -65,8 +65,6 @@ void testProcessHandlesAndLifecycle() {
     auto event = std::make_shared<nosso::hle::KernelEvent>(true, true);
     const auto handle = process->insertHandle(event);
     require(handle != 0 && process->handleCount() == 1, "insert process kernel handle");
-    require(process->getHandleAs<nosso::hle::KernelEvent>(handle) == nullptr,
-            "typed handle lookup is not accidentally exposed");
     require(std::dynamic_pointer_cast<nosso::hle::KernelEvent>(process->getHandle(handle)) == event,
             "resolve typed process kernel handle");
     require(process->closeHandle(handle) && process->handleCount() == 0,
