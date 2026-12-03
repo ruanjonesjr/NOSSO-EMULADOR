@@ -13,6 +13,7 @@ add_library(nosso_cpu_core STATIC
     native/gpu/GpuCommandQueue.cpp
     native/gpu/Maxwell3DEngine.cpp
     native/gpu/MaxwellGpu.cpp
+    native/gpu/MaxwellVertexDecoder.cpp
 )
 target_include_directories(nosso_cpu_core PUBLIC native/core native/gpu)
 target_compile_options(nosso_cpu_core PRIVATE -Wall -Wextra -Wpedantic)

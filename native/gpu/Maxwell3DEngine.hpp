@@ -90,6 +90,9 @@ public:
         std::vector<VertexAttribute> vertexAttributes{};
         std::vector<VertexStreamBinding> vertexStreamBindings{};
         bool vertexFetchFault{false};
+        bool vertexDecodeFault{false};
+        // Expanded draw-order attributes: [vertex][attribute][xyzw].
+        std::vector<std::array<float, 4>> decodedVertexAttributes{};
     };
     struct ClearCommand {
         uint32_t mask{0};

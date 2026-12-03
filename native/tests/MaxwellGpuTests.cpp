@@ -196,6 +196,44 @@ void testPrimitiveAssembly() {
             "triangle list discards incomplete trailing vertices");
 }
 
+void testMaxwellFloatVertexDecode() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t push = 0x50000, vertices = 0x60000;
+    require(gpu.mapPushbuffer(push, 0x1000), "decode pushbuffer mapped");
+    require(gpu.mapPushbuffer(vertices, 0x1000), "decode vertex memory mapped");
+    const std::array<uint32_t, 12> payload{{
+        0x3F800000U,0x40000000U,0x40400000U,0x40800000U,
+        0x40A00000U,0x40C00000U,0x40E00000U,0x41000000U,
+        0x41100000U,0x41200000U,0x41300000U,0x41400000U
+    }};
+    require(gpu.writePushbuffer(vertices, payload.data(), payload.size()), "float payload stored");
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    gpu.setDrawHandler([&](const auto& command) { captured = command; });
+    const auto m=[](uint32_t offset){return offset/4U;};
+    const std::vector<uint32_t> words{
+        packet(1,1,2,0),nosso::Maxwell3DEngine::ClassMaxwellB,
+        packet(1,1,2,m(0x1C00)),16U|(1U<<12U),
+        packet(1,1,2,m(0x1C04)),0U,
+        packet(1,1,2,m(0x1C08)),static_cast<uint32_t>(vertices),
+        packet(1,1,2,m(0x1C0C)),0U,
+        packet(1,1,2,m(0x1160)),(1U<<21U)|(7U<<27U),
+        packet(1,1,2,m(0x1214)),(4U<<28U)|(3U<<16U)
+    };
+    require(gpu.writePushbuffer(push,words.data(),words.size()),"float decode commands written");
+    const auto result=gpu.submit(push,words.size());
+    require(result.success && result.drawCount==1,"float vertex draw submitted");
+    require(!captured.vertexDecodeFault && captured.decodedVertexAttributes.size()==96,
+            "three vertices expanded into 32 attribute slots");
+    require(captured.decodedVertexAttributes[0][0]==1.0f &&
+            captured.decodedVertexAttributes[0][1]==2.0f &&
+            captured.decodedVertexAttributes[0][2]==3.0f &&
+            captured.decodedVertexAttributes[0][3]==4.0f,
+            "first float32 attribute decoded as xyzw");
+    require(captured.decodedVertexAttributes[32][0]==5.0f &&
+            captured.decodedVertexAttributes[64][2]==11.0f,
+            "decoded vertices preserve assembled draw order");
+}
+
 void testVertexBufferRangeRead() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t base = 0x30000;
@@ -239,6 +277,7 @@ int main() {
     testIndexedDrawFetchesGpuMemory();
     testMaxwellRegistersDriveVertexFetch();
     testPrimitiveAssembly();
+    testMaxwellFloatVertexDecode();
     testVertexBufferRangeRead();
     testInvalidGpuAddressAndReset();
     std::cout << "Integrated Maxwell GPU tests passed\n";
