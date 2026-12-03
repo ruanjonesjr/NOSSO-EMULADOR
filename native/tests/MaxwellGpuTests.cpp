@@ -20,6 +20,8 @@ void testPushbufferToMaxwellDraw() {
     nosso::MaxwellGpu gpu;
     constexpr uint64_t address = 0x10000;
     require(gpu.mapPushbuffer(address, 0x1000), "pushbuffer mapping created");
+    nosso::Maxwell3DEngine::DrawCommand captured{};
+    gpu.setDrawHandler([&](const auto& command) { captured = command; });
     const uint32_t draw = (4U << 28U) | (36U << 16U) | 5U;
     const std::array<uint32_t, 4> words{{
         packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
@@ -31,6 +33,9 @@ void testPushbufferToMaxwellDraw() {
     require(result.success && result.packets == 2 && result.methods == 2,
             "FIFO queue submits object bind and draw methods");
     require(result.drawCount == 1, "Maxwell draw reached engine through queue");
+    require(captured.primitive == nosso::Maxwell3DEngine::Primitive::Triangles &&
+            captured.firstVertex == 5 && captured.vertexCount == 36,
+            "decoded draw event forwarded through integrated GPU runtime");
     require(gpu.processor().boundClass(2) == nosso::Maxwell3DEngine::ClassMaxwellB,
             "subchannel binding retained by integrated processor");
 }
