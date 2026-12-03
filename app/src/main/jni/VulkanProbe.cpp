@@ -18,6 +18,7 @@
 #include <thread>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include "../../../../native/core/EmulatorCore.hpp"
 #include "../../../../native/fs/MemoryByteSource.hpp"
 #include "../../../../native/fs/NsoImage.hpp"
@@ -44,6 +45,8 @@ VkDeviceSize geometryCapacity = 4U * 1024U * 1024U;
 VkMemoryPropertyFlags geometryMemoryFlags = 0;
 std::mutex geometryMutex;
 std::vector<std::array<float, 4>> pendingGeometry;
+nosso::Maxwell3DEngine::Viewport pendingViewport{};
+nosso::Maxwell3DEngine::Scissor pendingScissor{};
 VkCommandPool commandPool = VK_NULL_HANDLE;
 VkSemaphore imageAvailable = VK_NULL_HANDLE;
 VkSemaphore renderFinished = VK_NULL_HANDLE;
@@ -149,7 +152,7 @@ void destroyBackend() {
     geometryBuffer = VK_NULL_HANDLE;
     geometryMemory = VK_NULL_HANDLE;
     geometryMemoryFlags = 0;
-    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); }
+    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); pendingViewport = {}; pendingScissor = {}; }
     commandPool = VK_NULL_HANDLE;
     imageAvailable = VK_NULL_HANDLE;
     renderFinished = VK_NULL_HANDLE;
@@ -455,9 +458,13 @@ std::string drawFrame() {
         return "ERRO: indice de imagem fora dos recursos de frame.";
 
     std::vector<std::array<float, 4>> vertices;
+    nosso::Maxwell3DEngine::Viewport guestViewport{};
+    nosso::Maxwell3DEngine::Scissor guestScissor{};
     {
         std::lock_guard<std::mutex> lock(geometryMutex);
         vertices = pendingGeometry;
+        guestViewport = pendingViewport;
+        guestScissor = pendingScissor;
     }
     if (vertices.size() > geometryCapacity / sizeof(vertices[0]) ||
         vertices.size() > static_cast<std::size_t>(UINT32_MAX))
@@ -504,8 +511,33 @@ std::string drawFrame() {
     viewport.height = static_cast<float>(swapchainExtent.height);
     viewport.minDepth = 0.0f;
     viewport.maxDepth = 1.0f;
+    if (guestViewport.valid && std::isfinite(guestViewport.x) &&
+        std::isfinite(guestViewport.y) && std::isfinite(guestViewport.width) &&
+        std::isfinite(guestViewport.height) && guestViewport.width > 0.0f &&
+        guestViewport.height > 0.0f && std::isfinite(guestViewport.minDepth) &&
+        std::isfinite(guestViewport.maxDepth)) {
+        viewport.x = guestViewport.x;
+        viewport.y = guestViewport.y;
+        viewport.width = guestViewport.width;
+        viewport.height = guestViewport.height;
+        viewport.minDepth = std::clamp(guestViewport.minDepth, 0.0f, 1.0f);
+        viewport.maxDepth = std::clamp(guestViewport.maxDepth, viewport.minDepth, 1.0f);
+    }
     VkRect2D scissor{};
     scissor.extent = swapchainExtent;
+    if (guestScissor.valid && guestScissor.enabled) {
+        const int64_t left = std::clamp<int64_t>(guestScissor.x, 0, swapchainExtent.width);
+        const int64_t top = std::clamp<int64_t>(guestScissor.y, 0, swapchainExtent.height);
+        const int64_t right = std::clamp<int64_t>(
+            static_cast<int64_t>(guestScissor.x) + guestScissor.width,
+            left, swapchainExtent.width);
+        const int64_t bottom = std::clamp<int64_t>(
+            static_cast<int64_t>(guestScissor.y) + guestScissor.height,
+            top, swapchainExtent.height);
+        scissor.offset = {static_cast<int32_t>(left), static_cast<int32_t>(top)};
+        scissor.extent = {static_cast<uint32_t>(right - left),
+                          static_cast<uint32_t>(bottom - top)};
+    }
     vkCmdSetViewport(command, 0, 1, &viewport);
     vkCmdSetScissor(command, 0, 1, &scissor);
     if (vertices.size() >= 3U && (vertices.size() % 3U) == 0U) {
@@ -565,6 +597,8 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
             (command.renderPositions.size() % 3U) != 0U) return;
         std::lock_guard<std::mutex> lock(geometryMutex);
         pendingGeometry = command.renderPositions;
+        pendingViewport = command.viewport;
+        pendingScissor = command.scissor;
     });
     nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
     if (!nativeWindow) {
