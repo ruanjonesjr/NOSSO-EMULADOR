@@ -32,7 +32,10 @@ public:
         bool enabled{false};
         bool valid{false};
     };
+    enum class IndexType : uint8_t { None, UInt8, UInt16, UInt32 };
     struct DrawCommand {
+        bool indexed{false};
+        IndexType indexType{IndexType::None};
         Primitive primitive{Primitive::Triangles};
         uint32_t firstVertex{0};
         uint32_t vertexCount{0};
