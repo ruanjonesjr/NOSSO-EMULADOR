@@ -76,6 +76,11 @@ void testIndexedDrawFetchesGpuMemory() {
     require(captured.indexData[0] == 1 && captured.indexData[1] == 0 &&
             captured.indexData[2] == 2 && captured.indexData[3] == 0,
             "fetched index data preserves GPU memory byte order");
+    require(captured.decodedIndices.size() == 3 &&
+            captured.decodedIndices[0] == 1 &&
+            captured.decodedIndices[1] == 2 &&
+            captured.decodedIndices[2] == 0,
+            "16-bit GPU indices decoded into host vertex indices");
 }
 
 void testVertexBufferRangeRead() {
