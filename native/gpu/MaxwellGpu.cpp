@@ -209,7 +209,7 @@ MaxwellGpu::MaxwellGpu() noexcept
         if (!MaxwellVertexDecoder::decode(command, command.decodedVertexAttributes))
             command.vertexDecodeFault = true;
         command.renderPacketValid = MaxwellDrawPacket::build(command,
-            command.renderPrimitive, command.renderPositions);
+            command.renderPrimitive, command.renderVertices);
         if (drawHandler_) drawHandler_(command);
     });
     processor_.setMethodHandler([this](const GpuCommandProcessor::MethodWrite& write) {

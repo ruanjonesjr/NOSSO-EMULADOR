@@ -44,7 +44,7 @@ VkDeviceMemory geometryMemory = VK_NULL_HANDLE;
 VkDeviceSize geometryCapacity = 4U * 1024U * 1024U;
 VkMemoryPropertyFlags geometryMemoryFlags = 0;
 std::mutex geometryMutex;
-std::vector<std::array<float, 4>> pendingGeometry;
+std::vector<nosso::Maxwell3DEngine::RenderVertex> pendingGeometry;
 nosso::Maxwell3DEngine::Viewport pendingViewport{};
 nosso::Maxwell3DEngine::Scissor pendingScissor{};
 VkCommandPool commandPool = VK_NULL_HANDLE;
@@ -199,19 +199,20 @@ bool createGraphicsPipeline(std::string& error) {
     };
     VkVertexInputBindingDescription vertexBinding{};
     vertexBinding.binding = 0;
-    vertexBinding.stride = sizeof(std::array<float, 4>);
+    vertexBinding.stride = sizeof(nosso::Maxwell3DEngine::RenderVertex);
     vertexBinding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription positionAttribute{};
-    positionAttribute.location = 0;
-    positionAttribute.binding = 0;
-    positionAttribute.format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    positionAttribute.offset = 0;
+    const VkVertexInputAttributeDescription vertexAttributes[] = {
+        {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+         static_cast<uint32_t>(offsetof(nosso::Maxwell3DEngine::RenderVertex, position))},
+        {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+         static_cast<uint32_t>(offsetof(nosso::Maxwell3DEngine::RenderVertex, color))}
+    };
     VkPipelineVertexInputStateCreateInfo vertexInput{
         VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &vertexBinding;
-    vertexInput.vertexAttributeDescriptionCount = 1;
-    vertexInput.pVertexAttributeDescriptions = &positionAttribute;
+    vertexInput.vertexAttributeDescriptionCount = 2;
+    vertexInput.pVertexAttributeDescriptions = vertexAttributes;
     VkPipelineInputAssemblyStateCreateInfo assembly{
         VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -581,7 +582,7 @@ std::string drawFrame() {
     if (result != VK_SUCCESS) return errorText("vkQueuePresentKHR", result);
     return vertices.empty()
         ? "FRAME_OK: Vulkan apresentou frame; aguardando geometria Maxwell."
-        : "FRAME_OK: geometria Maxwell enviada ao vertex buffer e desenhada pelo Vulkan.";
+        : "FRAME_OK: geometria Maxwell com posicao/cor enviada ao vertex buffer Vulkan.";
 }
 
 } // namespace
@@ -593,10 +594,10 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     maxwellGpuRuntime.setDrawHandler([](const nosso::Maxwell3DEngine::DrawCommand& command) {
         if (!command.renderPacketValid ||
             command.renderPrimitive != nosso::Maxwell3DEngine::Primitive::Triangles ||
-            command.renderPositions.size() < 3U ||
-            (command.renderPositions.size() % 3U) != 0U) return;
+            command.renderVertices.size() < 3U ||
+            (command.renderVertices.size() % 3U) != 0U) return;
         std::lock_guard<std::mutex> lock(geometryMutex);
-        pendingGeometry = command.renderPositions;
+        pendingGeometry = command.renderVertices;
         pendingViewport = command.viewport;
         pendingScissor = command.scissor;
     });

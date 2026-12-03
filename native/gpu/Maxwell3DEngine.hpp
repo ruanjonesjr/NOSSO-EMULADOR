@@ -66,6 +66,10 @@ public:
         uint32_t stride{0};
         std::vector<uint8_t> data{};
     };
+    struct RenderVertex {
+        std::array<float, 4> position{{0, 0, 0, 1}};
+        std::array<float, 4> color{{1, 1, 1, 1}};
+    };
     struct DrawCommand {
         bool indexed{false};
         IndexType indexType{IndexType::None};
@@ -93,8 +97,8 @@ public:
         bool vertexDecodeFault{false};
         // Expanded draw-order attributes: [vertex][attribute][xyzw].
         std::vector<std::array<float, 4>> decodedVertexAttributes{};
-        // Position-only upload packet for the first Vulkan geometry bridge.
-        std::vector<std::array<float, 4>> renderPositions{};
+        // Position plus optional attribute-1 color for the Vulkan bridge.
+        std::vector<RenderVertex> renderVertices{};
         Primitive renderPrimitive{Primitive::Triangles};
         bool renderPacketValid{false};
     };

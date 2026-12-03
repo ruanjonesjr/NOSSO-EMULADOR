@@ -233,9 +233,9 @@ void testMaxwellFloatVertexDecode() {
     require(captured.decodedVertexAttributes[32][0]==5.0f &&
             captured.decodedVertexAttributes[64][2]==11.0f,
             "decoded vertices preserve assembled draw order");
-    require(captured.renderPacketValid && captured.renderPositions.size() == 3 &&
-            captured.renderPositions[0][0] == 1.0f &&
-            captured.renderPositions[2][2] == 11.0f &&
+    require(captured.renderPacketValid && captured.renderVertices.size() == 3 &&
+            captured.renderVertices[0].position[0] == 1.0f &&
+            captured.renderVertices[2].position[2] == 11.0f &&
             captured.renderPrimitive == nosso::Maxwell3DEngine::Primitive::Triangles,
             "decoded position attribute is packed into a draw-ready geometry packet");
 }
@@ -245,12 +245,12 @@ void testDrawPacketRejectsMissingOrMalformedPosition() {
     command.assembledPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles;
     command.assembledIndices = {0, 1, 2};
     command.decodedVertexAttributes.resize(64);
-    std::vector<std::array<float, 4>> positions;
+    std::vector<nosso::Maxwell3DEngine::RenderVertex> vertices;
     nosso::Maxwell3DEngine::Primitive primitive{};
-    require(!nosso::MaxwellDrawPacket::build(command, primitive, positions) && positions.empty(),
+    require(!nosso::MaxwellDrawPacket::build(command, primitive, vertices) && vertices.empty(),
             "draw packet rejects geometry without an active position attribute");
     command.vertexAttributes.push_back({0, 0, 0, 1, 7, 16, true, false});
-    require(!nosso::MaxwellDrawPacket::build(command, primitive, positions) && positions.empty(),
+    require(!nosso::MaxwellDrawPacket::build(command, primitive, vertices) && positions.empty(),
             "draw packet rejects decoded attribute storage with a mismatched vertex count");
     command.decodedVertexAttributes.resize(96);
     command.vertexDecodeFault = true;

@@ -7,8 +7,8 @@ namespace nosso {
 bool MaxwellDrawPacket::build(
         const Maxwell3DEngine::DrawCommand& command,
         Maxwell3DEngine::Primitive& primitive,
-        std::vector<std::array<float, 4>>& positions) noexcept {
-    positions.clear();
+        std::vector<Maxwell3DEngine::RenderVertex>& vertices) noexcept {
+    vertices.clear();
     if (command.vertexFetchFault || command.vertexDecodeFault ||
         command.assembledIndices.empty() ||
         command.assembledIndices.size() > MaxVertices)
@@ -42,16 +42,24 @@ bool MaxwellDrawPacket::build(
     }
 
     try {
-        positions.reserve(count);
-        for (std::size_t vertex = 0; vertex < count; ++vertex)
-            positions.push_back(command.decodedVertexAttributes[vertex * 32U]);
+        vertices.reserve(count);
+        bool hasColor = false;
+        for (const auto& attribute : command.vertexAttributes)
+            if (attribute.active && attribute.index == 1U) hasColor = true;
+        for (std::size_t vertex = 0; vertex < count; ++vertex) {
+            Maxwell3DEngine::RenderVertex packed{};
+            packed.position = command.decodedVertexAttributes[vertex * 32U];
+            if (hasColor)
+                packed.color = command.decodedVertexAttributes[vertex * 32U + 1U];
+            vertices.push_back(packed);
+        }
     } catch (...) {
-        positions.clear();
+        vertices.clear();
         return false;
     }
 
     primitive = command.assembledPrimitive;
-    return !positions.empty();
+    return !vertices.empty();
 }
 
 } // namespace nosso
