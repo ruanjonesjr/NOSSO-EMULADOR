@@ -417,7 +417,6 @@ void testInvalidGpuAddressAndReset() {
     require(gpu.addressSpace().mappedBytes() == 0, "reset releases GPU mappings");
     require(gpu.engine().drawCount() == 0, "reset clears Maxwell engine state");
 }
-}
 
 void testPrimitiveAssembly() {
     nosso::MaxwellGpu gpu;
