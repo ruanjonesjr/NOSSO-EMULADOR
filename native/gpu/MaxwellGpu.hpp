@@ -1,0 +1,44 @@
+#pragma once
+
+#include "GpuAddressSpace.hpp"
+#include "GpuCommandQueue.hpp"
+#include "Maxwell3DEngine.hpp"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace nosso {
+
+// Connects FIFO_DMA pushbuffers, subchannel object binding and Maxwell 3D.
+class MaxwellGpu final {
+public:
+    struct SubmitResult {
+        bool success{false};
+        bool memoryFault{false};
+        std::size_t packets{0};
+        std::size_t methods{0};
+        uint64_t drawCount{0};
+        uint64_t clearCount{0};
+        const char* error{nullptr};
+    };
+
+    MaxwellGpu() noexcept;
+    void reset() noexcept;
+
+    bool mapPushbuffer(uint64_t gpuAddress, std::size_t byteSize);
+    bool writePushbuffer(uint64_t gpuAddress, const uint32_t* words,
+                         std::size_t wordCount);
+    SubmitResult submit(uint64_t gpuAddress, std::size_t wordCount);
+
+    const Maxwell3DEngine& engine() const noexcept { return engine_; }
+    const GpuCommandProcessor& processor() const noexcept { return processor_; }
+    const GpuAddressSpace& addressSpace() const noexcept { return addressSpace_; }
+
+private:
+    GpuAddressSpace addressSpace_;
+    GpuCommandProcessor processor_;
+    GpuCommandQueue queue_;
+    Maxwell3DEngine engine_;
+};
+
+} // namespace nosso
