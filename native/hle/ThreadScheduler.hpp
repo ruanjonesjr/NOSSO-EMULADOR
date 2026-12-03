@@ -54,6 +54,7 @@ public:
     bool yield(uint64_t id);
     bool setWaiting(uint64_t id);
     bool wake(uint64_t id);
+    bool setPriority(uint64_t id, int32_t priority);
     bool terminate(uint64_t id);
     void reset() noexcept;
     size_t threadCount() const noexcept;

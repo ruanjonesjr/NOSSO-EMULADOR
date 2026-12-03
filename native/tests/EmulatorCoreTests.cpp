@@ -74,6 +74,36 @@ void testProcessHandlesAndLifecycle() {
     core.shutdown();
 }
 
+void testSchedulerPriorityWaitWakeAndTermination() {
+    nosso::hle::ThreadScheduler scheduler;
+    nosso::CpuContext context{};
+    context.pc = 0x10000;
+    context.sp = 0x20000;
+    const auto low = scheduler.create(20, context, 1);
+    const auto high = scheduler.create(5, context, 1);
+    const auto middle = scheduler.create(10, context, 2);
+    require(low && high && middle, "create threads across guest processes");
+    require(scheduler.scheduleNext()->id() == high->id(),
+            "scheduler selects the numerically highest priority");
+    require(scheduler.yield(high->id()), "running thread yields into ready queue");
+    require(scheduler.setPriority(low->id(), 1), "change ready thread priority");
+    require(scheduler.scheduleNext()->id() == low->id(),
+            "priority update affects next scheduling decision");
+    require(scheduler.setWaiting(low->id()), "running thread enters wait state");
+    require(scheduler.scheduleNext()->id() == high->id(),
+            "waiting thread is excluded from scheduling");
+    require(scheduler.wake(low->id()), "wake waiting thread");
+    require(scheduler.scheduleNext()->id() == low->id(),
+            "woken high-priority thread becomes eligible");
+    require(scheduler.terminate(low->id()), "terminate running guest thread");
+    require(scheduler.scheduleNext()->id() == high->id(),
+            "terminated thread is never scheduled again");
+    require(scheduler.terminateProcessThreads(2) == 1,
+            "process teardown terminates its remaining guest threads");
+    require(scheduler.liveThreadCount() == 1,
+            "live thread count excludes terminated threads");
+}
+
 void testKernelSynchronizationAndIpc() {
     nosso::hle::KernelEvent manual(true, false);
     require(!manual.tryWait(), "unsignaled event does not wake waiter");
@@ -110,6 +140,7 @@ void testKernelSynchronizationAndIpc() {
 int main() {
     testCoreSvcExecutionAndGuestMemory();
     testProcessHandlesAndLifecycle();
+    testSchedulerPriorityWaitWakeAndTermination();
     testKernelSynchronizationAndIpc();
     std::cout << "All integrated emulator core tests passed\n";
     return 0;

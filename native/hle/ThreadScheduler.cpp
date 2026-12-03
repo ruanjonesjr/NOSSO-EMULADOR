@@ -86,6 +86,15 @@ bool ThreadScheduler::wake(uint64_t id) {
     return true;
 }
 
+bool ThreadScheduler::setPriority(uint64_t id, int32_t priority) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = threads_.find(id);
+    if (it == threads_.end() || it->second->state() == GuestThreadState::Terminated)
+        return false;
+    it->second->setPriority(priority);
+    return true;
+}
+
 bool ThreadScheduler::terminate(uint64_t id) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = threads_.find(id);

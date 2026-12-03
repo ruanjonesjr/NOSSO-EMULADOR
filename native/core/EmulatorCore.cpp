@@ -143,6 +143,10 @@ bool EmulatorCore::waitGuestThread(uint64_t threadId) {
 
 bool EmulatorCore::wakeGuestThread(uint64_t threadId) { return scheduler_.wake(threadId); }
 
+bool EmulatorCore::setGuestThreadPriority(uint64_t threadId, int32_t priority) {
+    return state_ == CoreState::Running && scheduler_.setPriority(threadId, priority);
+}
+
 bool EmulatorCore::terminateGuestThread(uint64_t threadId) {
     if (!scheduler_.terminate(threadId)) return false;
     if (threadId == activeThreadId_) {

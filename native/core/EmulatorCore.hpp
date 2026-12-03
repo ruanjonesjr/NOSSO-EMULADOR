@@ -31,6 +31,7 @@ public:
     bool yieldGuestThread();
     bool waitGuestThread(uint64_t threadId);
     bool wakeGuestThread(uint64_t threadId);
+    bool setGuestThreadPriority(uint64_t threadId, int32_t priority);
     bool terminateGuestThread(uint64_t threadId);
     CoreState state() const noexcept { return state_; }
     hle::ThreadScheduler& scheduler() noexcept { return scheduler_; }
