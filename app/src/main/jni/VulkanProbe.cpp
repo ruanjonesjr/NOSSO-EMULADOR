@@ -38,7 +38,11 @@ VkQueue graphicsQueue = VK_NULL_HANDLE;
 VkSwapchainKHR swapchain = VK_NULL_HANDLE;
 VkRenderPass renderPass = VK_NULL_HANDLE;
 VkPipelineLayout graphicsPipelineLayout = VK_NULL_HANDLE;
-std::array<VkPipeline, 3> graphicsPipelines{{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}};
+std::array<VkPipeline, 96> graphicsPipelines{};
+VkImage depthImage = VK_NULL_HANDLE;
+VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+VkImageView depthImageView = VK_NULL_HANDLE;
+VkFormat depthFormat = VK_FORMAT_UNDEFINED;
 VkBuffer geometryBuffer = VK_NULL_HANDLE;
 VkDeviceMemory geometryMemory = VK_NULL_HANDLE;
 VkDeviceSize geometryCapacity = 4U * 1024U * 1024U;
@@ -48,6 +52,7 @@ std::vector<nosso::Maxwell3DEngine::RenderVertex> pendingGeometry;
 nosso::Maxwell3DEngine::Viewport pendingViewport{};
 nosso::Maxwell3DEngine::Scissor pendingScissor{};
 nosso::Maxwell3DEngine::Primitive pendingPrimitive{nosso::Maxwell3DEngine::Primitive::Triangles};
+nosso::Maxwell3DEngine::DepthState pendingDepthState{};
 VkCommandPool commandPool = VK_NULL_HANDLE;
 VkSemaphore imageAvailable = VK_NULL_HANDLE;
 VkSemaphore renderFinished = VK_NULL_HANDLE;
@@ -125,6 +130,9 @@ void destroyBackend() {
             if (item != VK_NULL_HANDLE) vkDestroyFramebuffer(device, item, nullptr);
         for (VkImageView item : imageViews)
             if (item != VK_NULL_HANDLE) vkDestroyImageView(device, item, nullptr);
+        if (depthImageView) vkDestroyImageView(device, depthImageView, nullptr);
+        if (depthImage) vkDestroyImage(device, depthImage, nullptr);
+        if (depthMemory) vkFreeMemory(device, depthMemory, nullptr);
         for (VkPipeline pipeline : graphicsPipelines)
             if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
         if (geometryBuffer) vkDestroyBuffer(device, geometryBuffer, nullptr);
@@ -150,11 +158,15 @@ void destroyBackend() {
     swapchain = VK_NULL_HANDLE;
     renderPass = VK_NULL_HANDLE;
     graphicsPipelineLayout = VK_NULL_HANDLE;
-    graphicsPipelines = {{VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}};
+    graphicsPipelines.fill(VK_NULL_HANDLE);
+    depthImage = VK_NULL_HANDLE;
+    depthMemory = VK_NULL_HANDLE;
+    depthImageView = VK_NULL_HANDLE;
+    depthFormat = VK_FORMAT_UNDEFINED;
     geometryBuffer = VK_NULL_HANDLE;
     geometryMemory = VK_NULL_HANDLE;
     geometryMemoryFlags = 0;
-    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); pendingViewport = {}; pendingScissor = {}; pendingPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles; }
+    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); pendingViewport = {}; pendingScissor = {}; pendingPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles; pendingDepthState = {}; }
     commandPool = VK_NULL_HANDLE;
     imageAvailable = VK_NULL_HANDLE;
     renderFinished = VK_NULL_HANDLE;
@@ -238,6 +250,10 @@ bool createGraphicsPipeline(std::string& error) {
     VkPipelineMultisampleStateCreateInfo multisample{
         VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthStencil{
+        VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    depthStencil.depthBoundsTestEnable = VK_FALSE;
+    depthStencil.stencilTestEnable = VK_FALSE;
 
     VkPipelineColorBlendAttachmentState blendAttachment{};
     blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
@@ -274,15 +290,33 @@ bool createGraphicsPipeline(std::string& error) {
         pipelineInfo.pViewportState = &viewport;
         pipelineInfo.pRasterizationState = &raster;
         pipelineInfo.pMultisampleState = &multisample;
+        pipelineInfo.pDepthStencilState = &depthStencil;
         pipelineInfo.pColorBlendState = &blend;
         pipelineInfo.pDynamicState = &dynamic;
         pipelineInfo.layout = graphicsPipelineLayout;
         pipelineInfo.renderPass = renderPass;
         pipelineInfo.subpass = 0;
-        for (std::size_t i = 0; i < 3 && result == VK_SUCCESS; ++i) {
-            assembly.topology = topologies[i];
-            result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
-                &pipelineInfo, nullptr, &graphicsPipelines[i]);
+        const VkCompareOp compareOps[] = {
+            VK_COMPARE_OP_NEVER, VK_COMPARE_OP_LESS, VK_COMPARE_OP_EQUAL,
+            VK_COMPARE_OP_LESS_OR_EQUAL, VK_COMPARE_OP_GREATER,
+            VK_COMPARE_OP_NOT_EQUAL, VK_COMPARE_OP_GREATER_OR_EQUAL,
+            VK_COMPARE_OP_ALWAYS
+        };
+        for (std::size_t topology = 0; topology < 3 && result == VK_SUCCESS; ++topology) {
+            assembly.topology = topologies[topology];
+            for (std::size_t test = 0; test < 2 && result == VK_SUCCESS; ++test) {
+                for (std::size_t write = 0; write < 2 && result == VK_SUCCESS; ++write) {
+                    for (std::size_t compare = 0; compare < 8 && result == VK_SUCCESS; ++compare) {
+                        depthStencil.depthTestEnable = test ? VK_TRUE : VK_FALSE;
+                        depthStencil.depthWriteEnable = write ? VK_TRUE : VK_FALSE;
+                        depthStencil.depthCompareOp = compareOps[compare];
+                        const std::size_t index = topology * 32U + test * 16U +
+                            write * 8U + compare;
+                        result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+                            &pipelineInfo, nullptr, &graphicsPipelines[index]);
+                    }
+                }
+            }
         }
     }
 
@@ -338,6 +372,96 @@ bool createGeometryBuffer(std::string& error) {
     return true;
 }
 
+bool createDepthResources(std::string& error) {
+    const VkFormat candidates[] = {
+        VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM
+    };
+    for (VkFormat candidate : candidates) {
+        VkFormatProperties properties{};
+        vkGetPhysicalDeviceFormatProperties(physicalDevice, candidate, &properties);
+        if ((properties.optimalTilingFeatures &
+             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0) {
+            depthFormat = candidate;
+            break;
+        }
+    }
+    if (depthFormat == VK_FORMAT_UNDEFINED) {
+        error = "ERRO: nenhum formato Vulkan de profundidade suportado.";
+        return false;
+    }
+
+    VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = depthFormat;
+    imageInfo.extent = {swapchainExtent.width, swapchainExtent.height, 1};
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkResult result = vkCreateImage(device, &imageInfo, nullptr, &depthImage);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateImage(depth)", result);
+        return false;
+    }
+
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(device, depthImage, &requirements);
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memoryProperties);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; ++i) {
+        if ((requirements.memoryTypeBits & (1U << i)) != 0 &&
+            (memoryProperties.memoryTypes[i].propertyFlags &
+             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0) {
+            memoryType = i;
+            break;
+        }
+    }
+    if (memoryType == UINT32_MAX) {
+        for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; ++i) {
+            if ((requirements.memoryTypeBits & (1U << i)) != 0) {
+                memoryType = i;
+                break;
+            }
+        }
+    }
+    if (memoryType == UINT32_MAX) {
+        error = "ERRO: memoria Vulkan incompativel com depth image.";
+        return false;
+    }
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memoryType;
+    result = vkAllocateMemory(device, &allocation, nullptr, &depthMemory);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkAllocateMemory(depth)", result);
+        return false;
+    }
+    result = vkBindImageMemory(device, depthImage, depthMemory, 0);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkBindImageMemory(depth)", result);
+        return false;
+    }
+    VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    viewInfo.image = depthImage;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = depthFormat;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = 1;
+    result = vkCreateImageView(device, &viewInfo, nullptr, &depthImageView);
+    if (result != VK_SUCCESS) {
+        error = errorText("vkCreateImageView(depth)", result);
+        return false;
+    }
+    return true;
+}
+
 bool createFrameResources(std::string& error) {
     VkAttachmentDescription color{};
     color.format = swapchainFormat;
@@ -349,29 +473,48 @@ bool createFrameResources(std::string& error) {
     color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     color.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
+    VkAttachmentDescription depth{};
+    depth.format = depthFormat;
+    depth.samples = VK_SAMPLE_COUNT_1_BIT;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    depth.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
     VkAttachmentReference colorReference{};
     colorReference.attachment = 0;
     colorReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference depthReference{};
+    depthReference.attachment = 1;
+    depthReference.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &colorReference;
+    subpass.pDepthStencilAttachment = &depthReference;
 
     VkSubpassDependency dependency{};
     dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
     dependency.dstSubpass = 0;
-    dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+        VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+    dependency.dstStageMask = dependency.srcStageMask;
+    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
+    const VkAttachmentDescription attachments[] = {color, depth};
     VkRenderPassCreateInfo passInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    passInfo.attachmentCount = 1;
-    passInfo.pAttachments = &color;
+    passInfo.attachmentCount = 2;
+    passInfo.pAttachments = attachments;
     passInfo.subpassCount = 1;
     passInfo.pSubpasses = &subpass;
     passInfo.dependencyCount = 1;
     passInfo.pDependencies = &dependency;
+    if (!createDepthResources(error)) return false;
     VkResult result = vkCreateRenderPass(device, &passInfo, nullptr, &renderPass);
     if (result != VK_SUCCESS) {
         error = errorText("vkCreateRenderPass", result);
@@ -400,8 +543,9 @@ bool createFrameResources(std::string& error) {
 
         VkFramebufferCreateInfo fbInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
         fbInfo.renderPass = renderPass;
-        fbInfo.attachmentCount = 1;
-        fbInfo.pAttachments = &imageViews[i];
+        const VkImageView attachments[] = {imageViews[i], depthImageView};
+        fbInfo.attachmentCount = 2;
+        fbInfo.pAttachments = attachments;
         fbInfo.width = swapchainExtent.width;
         fbInfo.height = swapchainExtent.height;
         fbInfo.layers = 1;
@@ -476,12 +620,14 @@ std::string drawFrame() {
     nosso::Maxwell3DEngine::Viewport guestViewport{};
     nosso::Maxwell3DEngine::Scissor guestScissor{};
     nosso::Maxwell3DEngine::Primitive guestPrimitive{nosso::Maxwell3DEngine::Primitive::Triangles};
+    nosso::Maxwell3DEngine::DepthState guestDepth{};
     {
         std::lock_guard<std::mutex> lock(geometryMutex);
         vertices = pendingGeometry;
         guestViewport = pendingViewport;
         guestScissor = pendingScissor;
         guestPrimitive = pendingPrimitive;
+        guestDepth = pendingDepthState;
     }
     if (vertices.size() > geometryCapacity / sizeof(vertices[0]) ||
         vertices.size() > static_cast<std::size_t>(UINT32_MAX))
@@ -513,19 +659,26 @@ std::string drawFrame() {
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     result = vkBeginCommandBuffer(command, &begin);
     if (result != VK_SUCCESS) return errorText("vkBeginCommandBuffer", result);
-    VkClearValue clear{};
-    clear.color = {{0.035f, 0.075f, 0.14f, 1.0f}};
+    VkClearValue clearValues[2]{};
+    clearValues[0].color = {{0.035f, 0.075f, 0.14f, 1.0f}};
+    clearValues[1].depthStencil = {1.0f, 0};
     VkRenderPassBeginInfo render{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     render.renderPass = renderPass;
     render.framebuffer = framebuffers[imageIndex];
     render.renderArea.extent = swapchainExtent;
-    render.clearValueCount = 1;
-    render.pClearValues = &clear;
+    render.clearValueCount = 2;
+    render.pClearValues = clearValues;
     vkCmdBeginRenderPass(command, &render, VK_SUBPASS_CONTENTS_INLINE);
-    const std::size_t pipelineIndex = guestPrimitive == nosso::Maxwell3DEngine::Primitive::Points ? 0U :
+    const std::size_t topologyIndex = guestPrimitive == nosso::Maxwell3DEngine::Primitive::Points ? 0U :
         guestPrimitive == nosso::Maxwell3DEngine::Primitive::Lines ? 1U : 2U;
+    const std::size_t compareIndex = static_cast<std::size_t>(guestDepth.compare);
+    if (compareIndex >= 8U)
+        return "ERRO: comparador Maxwell de profundidade invalido.";
+    const std::size_t pipelineIndex = topologyIndex * 32U +
+        (guestDepth.testEnabled ? 16U : 0U) +
+        (guestDepth.writeEnabled ? 8U : 0U) + compareIndex;
     if (pipelineIndex >= graphicsPipelines.size() || !graphicsPipelines[pipelineIndex])
-        return "ERRO: pipeline Vulkan nao existe para a topologia Maxwell.";
+        return "ERRO: pipeline Vulkan ausente para o estado de profundidade.";
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipelines[pipelineIndex]);
     VkViewport viewport{};
     viewport.width = static_cast<float>(swapchainExtent.width);
@@ -631,6 +784,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         pendingViewport = command.viewport;
         pendingScissor = command.scissor;
         pendingPrimitive = command.renderPrimitive;
+        pendingDepthState = command.depth;
     });
     nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
     if (!nativeWindow) {
