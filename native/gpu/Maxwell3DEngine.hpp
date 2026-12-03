@@ -33,6 +33,13 @@ public:
         bool valid{false};
     };
     enum class IndexType : uint8_t { None, UInt8, UInt16, UInt32 };
+    struct IndexBuffer {
+        uint64_t address{0};
+        uint64_t limitAddress{0};
+        uint32_t first{0};
+        IndexType type{IndexType::None};
+        bool valid{false};
+    };
     struct DrawCommand {
         bool indexed{false};
         IndexType indexType{IndexType::None};
@@ -43,6 +50,7 @@ public:
         uint32_t instanceCount{1};
         Viewport viewport{};
         Scissor scissor{};
+        IndexBuffer indexBuffer{};
     };
     struct ClearCommand {
         uint32_t mask{0};
@@ -67,10 +75,12 @@ private:
     static float asFloat(uint32_t bits) noexcept;
     void updateViewport(uint16_t method, uint32_t value);
     void updateScissor(uint16_t method, uint32_t value);
+    void updateIndexBuffer(uint16_t method, uint32_t value);
 
     std::array<uint32_t, 0x2000> registers_{};
     std::array<Viewport, 16> viewports_{};
     std::array<Scissor, 16> scissors_{};
+    IndexBuffer indexBuffer_{};
     DrawHandler drawHandler_{};
     ClearHandler clearHandler_{};
     uint64_t drawCount_{0};
