@@ -2,6 +2,7 @@
 
 #include <utility>
 #include <limits>
+#include <algorithm>
 
 namespace nosso {
 
@@ -44,6 +45,36 @@ MaxwellGpu::MaxwellGpu() noexcept
                 }
             }
         }
+        uint32_t firstVertex = command.firstVertex;
+        uint64_t vertexCount = command.vertexCount;
+        if (command.indexed && !command.decodedIndices.empty()) {
+            const auto bounds = std::minmax_element(
+                command.decodedIndices.begin(), command.decodedIndices.end());
+            firstVertex = *bounds.first;
+            vertexCount = static_cast<uint64_t>(*bounds.second) -
+                          static_cast<uint64_t>(*bounds.first) + 1U;
+        }
+
+        if (vertexCount != 0 &&
+            vertexCount <= static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())) {
+            for (uint32_t slot = 0; slot < vertexBuffers_.size(); ++slot) {
+                const VertexBufferBinding& binding = vertexBuffers_[slot];
+                if (!binding.valid) continue;
+
+                Maxwell3DEngine::VertexStream stream{};
+                stream.slot = slot;
+                stream.firstVertex = firstVertex;
+                stream.stride = binding.stride;
+                if (!readVertexBuffer(binding.address, firstVertex,
+                                      static_cast<uint32_t>(vertexCount),
+                                      binding.stride, stream.data)) {
+                    command.vertexFetchFault = true;
+                    continue;
+                }
+                command.vertexStreams.push_back(std::move(stream));
+            }
+        }
+
         if (drawHandler_) drawHandler_(command);
     });
     processor_.setMethodHandler([this](const GpuCommandProcessor::MethodWrite& write) {
