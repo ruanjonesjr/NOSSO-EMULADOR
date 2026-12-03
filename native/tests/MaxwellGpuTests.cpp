@@ -404,6 +404,46 @@ void testVertexBufferRangeRead() {
             bytes.empty(), "overflowing GPU address rejected");
 }
 
+void testIntegratedMaxwellDrawReachesSoftwareFramebuffer() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t push = 0x71000;
+    constexpr uint64_t vertices = 0x72000;
+    require(gpu.mapPushbuffer(push, 0x1000), "raster pushbuffer mapped");
+    require(gpu.mapPushbuffer(vertices, 0x1000), "raster vertex memory mapped");
+    require(gpu.configureSoftwareFramebuffer(64, 64), "software framebuffer configured");
+    const std::array<uint32_t, 12> vertexWords{{
+        0xBF4CCCCDU, 0xBF4CCCCDU, 0x3E4CCCCDU, 0x3F800000U,
+        0x3F4CCCCDU, 0xBF4CCCCDU, 0x3E4CCCCDU, 0x3F800000U,
+        0x00000000U, 0x3F4CCCCDU, 0x3E4CCCCDU, 0x3F800000U
+    }};
+    require(gpu.writePushbuffer(vertices, vertexWords.data(), vertexWords.size()),
+            "clip-space triangle uploaded");
+
+    const auto method = [](uint32_t offset) { return offset / 4U; };
+    const std::vector<uint32_t> words{
+        packet(1, 1, 2, 0), nosso::Maxwell3DEngine::ClassMaxwellB,
+        packet(1, 1, 2, method(0x1C00)), 16U | (1U << 12U),
+        packet(1, 1, 2, method(0x1C04)), 0U,
+        packet(1, 1, 2, method(0x1C08)), static_cast<uint32_t>(vertices),
+        packet(1, 1, 2, method(0x1C0C)), 0U,
+        packet(1, 1, 2, method(0x1160)), (1U << 21U) | (7U << 27U),
+        packet(1, 1, 2, method(0x1214)), (4U << 28U) | (3U << 16U)
+    };
+    require(gpu.writePushbuffer(push, words.data(), words.size()),
+            "Maxwell draw methods uploaded");
+    const auto result = gpu.submit(push, words.size());
+    require(result.success && result.drawCount == 1,
+            "Maxwell FIFO reaches integrated rasterizer");
+    const auto& raster = gpu.softwareRasterizer();
+    const auto center = 32U * raster.width() + 32U;
+    require(raster.width() == 64 && raster.height() == 64 &&
+            raster.color()[center] == 0xFFFFFFFFU,
+            "decoded triangle produces a visible white framebuffer pixel");
+    require(raster.statistics().triangles == 1 &&
+            raster.statistics().fragmentsWritten != 0,
+            "integrated draw updates rasterization counters");
+}
+
 void testInvalidGpuAddressAndReset() {
     nosso::MaxwellGpu gpu;
     const auto fault = gpu.submit(0xDEAD0000, 4);
@@ -432,6 +472,7 @@ int main() {
     testDrawPacketBuildsPointLineAndTriangleLists();
     testDrawPacketRejectsMissingOrMalformedPosition();
     testVertexBufferRangeRead();
+    testIntegratedMaxwellDrawReachesSoftwareFramebuffer();
     testInvalidGpuAddressAndReset();
     std::cout << "Integrated Maxwell GPU tests passed\n";
     return 0;
