@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 
 namespace {
 void require(bool ok, const char* message) {
@@ -77,6 +78,30 @@ void testIndexedDrawFetchesGpuMemory() {
             "fetched index data preserves GPU memory byte order");
 }
 
+void testVertexBufferRangeRead() {
+    nosso::MaxwellGpu gpu;
+    constexpr uint64_t base = 0x30000;
+    require(gpu.mapPushbuffer(base, 0x1000), "vertex buffer mapping created");
+    const std::array<uint32_t, 4> vertices{{0x11111111U, 0x22222222U,
+                                            0x33333333U, 0x44444444U}};
+    require(gpu.writePushbuffer(base, vertices.data(), vertices.size()),
+            "vertex buffer bytes written");
+
+    std::vector<uint8_t> bytes;
+    require(gpu.readVertexBuffer(base, 1, 2, 4, bytes),
+            "valid vertex range read");
+    require(bytes.size() == 8 && bytes[0] == 0x22 && bytes[3] == 0x22 &&
+            bytes[4] == 0x33 && bytes[7] == 0x33,
+            "vertex range uses firstVertex and stride");
+
+    require(!gpu.readVertexBuffer(base, 0, 0, 4, bytes) && bytes.empty(),
+            "zero vertex count rejected");
+    require(!gpu.readVertexBuffer(base, 3, 2, 4, bytes) && bytes.empty(),
+            "out-of-range vertex read rejected");
+    require(!gpu.readVertexBuffer(UINT64_MAX - 3, 2, 2, 4, bytes) &&
+            bytes.empty(), "overflowing GPU address rejected");
+}
+
 void testInvalidGpuAddressAndReset() {
     nosso::MaxwellGpu gpu;
     const auto fault = gpu.submit(0xDEAD0000, 4);
@@ -94,6 +119,7 @@ void testInvalidGpuAddressAndReset() {
 int main() {
     testPushbufferToMaxwellDraw();
     testIndexedDrawFetchesGpuMemory();
+    testVertexBufferRangeRead();
     testInvalidGpuAddressAndReset();
     std::cout << "Integrated Maxwell GPU tests passed\n";
     return 0;
