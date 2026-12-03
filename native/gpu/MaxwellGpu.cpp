@@ -6,6 +6,19 @@ namespace nosso {
 
 MaxwellGpu::MaxwellGpu() noexcept
     : queue_(addressSpace_, processor_) {
+    engine_.setDrawHandler([this](const Maxwell3DEngine::DrawCommand& source) {
+        Maxwell3DEngine::DrawCommand command = source;
+        if (command.indexed && command.indexByteSize != 0 &&
+            command.indexByteSize <= static_cast<uint64_t>(SIZE_MAX) &&
+            command.indexBuffer.address <= UINT64_MAX - command.indexByteOffset) {
+            command.indexData.resize(static_cast<std::size_t>(command.indexByteSize));
+            if (!addressSpace_.read(command.indexBuffer.address + command.indexByteOffset,
+                                    command.indexData.data(), command.indexData.size())) {
+                command.indexData.clear();
+            }
+        }
+        if (drawHandler_) drawHandler_(command);
+    });
     processor_.setMethodHandler([this](const GpuCommandProcessor::MethodWrite& write) {
         return engine_.handle(write);
     });
