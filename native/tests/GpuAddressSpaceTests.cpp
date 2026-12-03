@@ -39,6 +39,22 @@ void testMappingAndPermissions() {
             "allow read after protection");
 }
 
+void testGpuMemoryBudget() {
+    nosso::GpuAddressSpace memory;
+    require(memory.setMemoryLimit(2 * nosso::GpuAddressSpace::PageSize), "set GPU memory budget");
+    require(memory.availableBytes() == 2 * nosso::GpuAddressSpace::PageSize, "initial GPU budget");
+    require(memory.map(0x80000, nosso::GpuAddressSpace::PageSize,
+                       nosso::GpuMemoryPermission::ReadWrite), "map GPU budget page");
+    require(memory.mappedBytes() == nosso::GpuAddressSpace::PageSize, "GPU mapped-byte accounting");
+    require(!memory.map(0x81000, 2 * nosso::GpuAddressSpace::PageSize,
+                        nosso::GpuMemoryPermission::ReadWrite), "reject GPU over-budget mapping");
+    require(memory.mappingCount() == 1, "failed GPU allocation leaves mapping table unchanged");
+    require(!memory.setMemoryLimit(nosso::GpuAddressSpace::PageSize / 2), "reject unaligned GPU budget");
+    require(!memory.setMemoryLimit(nosso::GpuAddressSpace::PageSize / 2), "reject budget below mapped bytes");
+    require(memory.unmap(0x80000, nosso::GpuAddressSpace::PageSize), "free GPU budget page");
+    require(memory.availableBytes() == 2 * nosso::GpuAddressSpace::PageSize, "GPU budget recovered");
+}
+
 void testWordFetchAndBounds() {
     nosso::GpuAddressSpace memory;
     require(memory.map(0x40000, 0x1000, nosso::GpuMemoryPermission::ReadWrite),
@@ -62,6 +78,7 @@ void testWordFetchAndBounds() {
 
 int main() {
     testMappingAndPermissions();
+    testGpuMemoryBudget();
     testWordFetchAndBounds();
     std::cout << "GPU address space tests passed\n";
     return 0;
