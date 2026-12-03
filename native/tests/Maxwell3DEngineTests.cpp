@@ -44,6 +44,12 @@ void testIndexedDrawDecoding() {
     nosso::Maxwell3DEngine engine;
     nosso::Maxwell3DEngine::DrawCommand captured{};
     engine.setDrawHandler([&](const auto& draw) { captured = draw; });
+    engine.handle({0, 0x17C8 / 4, 0x12, nosso::Maxwell3DEngine::ClassMaxwellB});
+    engine.handle({0, 0x17CC / 4, 0x34567890, nosso::Maxwell3DEngine::ClassMaxwellB});
+    engine.handle({0, 0x17D0 / 4, 0x12, nosso::Maxwell3DEngine::ClassMaxwellB});
+    engine.handle({0, 0x17D4 / 4, 0x34567900, nosso::Maxwell3DEngine::ClassMaxwellB});
+    engine.handle({0, 0x17D8 / 4, 2, nosso::Maxwell3DEngine::ClassMaxwellB});
+    engine.handle({0, 0x17DC / 4, 4, nosso::Maxwell3DEngine::ClassMaxwellB});
     const uint32_t triangle = (4U << 28U) | (72U << 16U) | 11U;
     require(engine.handle({0, 0x17E4 / 4, triangle,
             nosso::Maxwell3DEngine::ClassMaxwellB}), "32-bit indexed draw accepted");
@@ -53,6 +59,11 @@ void testIndexedDrawDecoding() {
     require(captured.firstIndex == 11 && captured.vertexCount == 72 &&
             captured.primitive == nosso::Maxwell3DEngine::Primitive::Triangles,
             "indexed draw range and topology decoded");
+    require(captured.indexBuffer.valid && captured.indexBuffer.address == 0x1234567890ULL &&
+            captured.indexBuffer.limitAddress == 0x1234567900ULL &&
+            captured.indexBuffer.first == 4 &&
+            captured.indexBuffer.type == nosso::Maxwell3DEngine::IndexType::UInt32,
+            "index buffer address limit and format captured");
 
     const uint32_t draw16 = (5U << 28U) | (24U << 16U) | 3U;
     engine.handle({0, 0x17E8 / 4, draw16,
