@@ -1,6 +1,7 @@
 #include "MaxwellGpu.hpp"
 
 #include <utility>
+#include <limits>
 
 namespace nosso {
 
@@ -15,6 +16,32 @@ MaxwellGpu::MaxwellGpu() noexcept
             if (!addressSpace_.read(command.indexBuffer.address + command.indexByteOffset,
                                     command.indexData.data(), command.indexData.size())) {
                 command.indexData.clear();
+            } else {
+                std::size_t elementSize = 0;
+                switch (command.indexType) {
+                    case Maxwell3DEngine::IndexType::UInt8: elementSize = 1; break;
+                    case Maxwell3DEngine::IndexType::UInt16: elementSize = 2; break;
+                    case Maxwell3DEngine::IndexType::UInt32: elementSize = 4; break;
+                    case Maxwell3DEngine::IndexType::None: break;
+                }
+                if (elementSize != 0 &&
+                    command.indexData.size() % elementSize == 0 &&
+                    command.indexData.size() / elementSize <=
+                        static_cast<std::size_t>(std::numeric_limits<uint32_t>::max())) {
+                    const std::size_t count = command.indexData.size() / elementSize;
+                    command.decodedIndices.reserve(count);
+                    for (std::size_t i = 0; i < count; ++i) {
+                        const std::size_t offset = i * elementSize;
+                        uint32_t value = command.indexData[offset];
+                        if (elementSize >= 2)
+                            value |= static_cast<uint32_t>(command.indexData[offset + 1]) << 8U;
+                        if (elementSize == 4) {
+                            value |= static_cast<uint32_t>(command.indexData[offset + 2]) << 16U;
+                            value |= static_cast<uint32_t>(command.indexData[offset + 3]) << 24U;
+                        }
+                        command.decodedIndices.push_back(value);
+                    }
+                }
             }
         }
         if (drawHandler_) drawHandler_(command);
