@@ -47,7 +47,7 @@ void testIndexedDrawDecoding() {
     engine.handle({0, 0x17C8 / 4, 0x12, nosso::Maxwell3DEngine::ClassMaxwellB});
     engine.handle({0, 0x17CC / 4, 0x34567890, nosso::Maxwell3DEngine::ClassMaxwellB});
     engine.handle({0, 0x17D0 / 4, 0x12, nosso::Maxwell3DEngine::ClassMaxwellB});
-    engine.handle({0, 0x17D4 / 4, 0x34567900, nosso::Maxwell3DEngine::ClassMaxwellB});
+    engine.handle({0, 0x17D4 / 4, 0x34567B00, nosso::Maxwell3DEngine::ClassMaxwellB});
     engine.handle({0, 0x17D8 / 4, 2, nosso::Maxwell3DEngine::ClassMaxwellB});
     engine.handle({0, 0x17DC / 4, 4, nosso::Maxwell3DEngine::ClassMaxwellB});
     const uint32_t triangle = (4U << 28U) | (72U << 16U) | 11U;
@@ -60,10 +60,12 @@ void testIndexedDrawDecoding() {
             captured.primitive == nosso::Maxwell3DEngine::Primitive::Triangles,
             "indexed draw range and topology decoded");
     require(captured.indexBuffer.valid && captured.indexBuffer.address == 0x1234567890ULL &&
-            captured.indexBuffer.limitAddress == 0x1234567900ULL &&
+            captured.indexBuffer.limitAddress == 0x1234567B00ULL &&
             captured.indexBuffer.first == 4 &&
             captured.indexBuffer.type == nosso::Maxwell3DEngine::IndexType::UInt32,
             "index buffer address limit and format captured");
+    require(captured.indexByteOffset == 44 && captured.indexByteSize == 288,
+            "indexed draw resolves byte range using 32-bit indices");
 
     const uint32_t draw16 = (5U << 28U) | (24U << 16U) | 3U;
     engine.handle({0, 0x17E8 / 4, draw16,
@@ -78,6 +80,11 @@ void testIndexedDrawDecoding() {
     require(captured.indexType == nosso::Maxwell3DEngine::IndexType::UInt8 &&
             captured.firstIndex == 2 && captured.vertexCount == 9,
             "8-bit indexed draw decoded");
+
+    const uint32_t outOfRange = (4U << 28U) | (200U << 16U) | 0U;
+    require(!engine.handle({0, 0x17E4 / 4, outOfRange,
+            nosso::Maxwell3DEngine::ClassMaxwellB}),
+            "indexed draw exceeding the buffer limit is rejected");
 }
 
 void testDrawBeginEndDecoding() {
