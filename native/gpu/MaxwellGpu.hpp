@@ -50,6 +50,12 @@ public:
     const GpuAddressSpace& addressSpace() const noexcept { return addressSpace_; }
 
 private:
+    struct VertexBufferBinding {
+        uint64_t address{0};
+        uint32_t stride{0};
+        bool valid{false};
+    };
+    std::array<VertexBufferBinding, 16> vertexBuffers_{};
     GpuAddressSpace addressSpace_;
     GpuCommandProcessor processor_;
     GpuCommandQueue queue_;
