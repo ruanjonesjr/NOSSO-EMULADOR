@@ -144,6 +144,19 @@ bool MaxwellGpu::readVertexBuffer(uint64_t gpuAddress,
     return true;
 }
 
+bool MaxwellGpu::bindVertexBuffer(uint32_t slot, uint64_t gpuAddress,
+                                      uint32_t stride) noexcept {
+    if (slot >= vertexBuffers_.size() || gpuAddress == 0 || stride == 0)
+        return false;
+    vertexBuffers_[slot] = {gpuAddress, stride, true};
+    return true;
+}
+
+void MaxwellGpu::unbindVertexBuffer(uint32_t slot) noexcept {
+    if (slot < vertexBuffers_.size())
+        vertexBuffers_[slot] = {};
+}
+
 MaxwellGpu::SubmitResult MaxwellGpu::submit(uint64_t gpuAddress,
                                             std::size_t wordCount) {
     const auto result = queue_.submit(gpuAddress, wordCount);
