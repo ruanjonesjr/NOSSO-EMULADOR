@@ -70,6 +70,45 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native String nativeInspectXciFd(int fd, long size);
     private static native void nativeStop();
 
+    private String initializeVulkan(Surface target) {
+        if (target == null || !target.isValid())
+            return "Vulkan aguardando: Surface Android indisponivel.";
+        String result = nativeStart(target);
+        boolean retryable = result != null &&
+                (result.contains("VULKAN_FRAME_ERRO") ||
+                 result.contains("SWAPCHAIN_OUT_OF_DATE"));
+        if (retryable && target.isValid()) {
+            nativeStop();
+            result = nativeStart(target);
+        }
+        if (result == null || !result.startsWith("VULKAN_ANDROID_INICIALIZADO"))
+            nativeStop();
+        return result;
+    }
+
+    private String renderFrameWithRecovery(Surface target) {
+        String frame = nativeRender();
+        if (frame != null && frame.startsWith("FRAME_OK:")) return frame;
+
+        nativeReady = false;
+        nativeStop();
+        if (target == null || !target.isValid())
+            return String.valueOf(frame) + "\nVulkan aguardando uma Surface valida para recuperacao.";
+
+        String restart = initializeVulkan(target);
+        if (restart == null || !restart.startsWith("VULKAN_ANDROID_INICIALIZADO"))
+            return String.valueOf(frame) + "\nFalha ao recriar Vulkan: " + restart;
+
+        String retryFrame = nativeRender();
+        if (retryFrame == null || !retryFrame.startsWith("FRAME_OK:")) {
+            nativeReady = false;
+            nativeStop();
+            return String.valueOf(frame) + "\nBackend recriado, mas o frame de recuperacao falhou: " + retryFrame;
+        }
+        nativeReady = true;
+        return "VULKAN_RECUPERADO: backend e swapchain recriados.\n" + retryFrame;
+    }
+
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
@@ -225,28 +264,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     if (target == null || !target.isValid()) {
                         result = "Vulkan aguardando: a superfície Android ainda não está disponível.";
                     } else if (nativeReady) {
-                        String frameResult = nativeRender();
-                        if (frameResult == null || !frameResult.startsWith("FRAME_OK:")) {
-                            nativeReady = false;
-                            result = frameResult + "\nVulkan precisa ser inicializado novamente.";
-                        } else {
-                            result = frameResult + "\n" + nativeGpuSelfTest();
-                        }
+                        String frameResult = renderFrameWithRecovery(target);
+                        result = frameResult;
+                        if (nativeReady) result += "\n" + nativeGpuSelfTest();
                     } else {
                         nativeStartInProgress = true;
-                        result = nativeStart(target);
+                        result = initializeVulkan(target);
                         nativeReady = result != null &&
                                 result.startsWith("VULKAN_ANDROID_INICIALIZADO");
                         if (nativeReady) {
-                            String frameResult = nativeRender();
-                            if (frameResult == null || !frameResult.startsWith("FRAME_OK:")) {
-                                nativeReady = false;
-                                result = result + "\n" + frameResult +
-                                        "\nVulkan interrompido: o frame de verificacao falhou; backend encerrado.";
-                            } else {
-                                result = result + "\n" + frameResult +
-                                        "\n" + nativeGpuSelfTest();
-                            }
+                            String frameResult = renderFrameWithRecovery(target);
+                            if (nativeReady) result = result + "\n" + frameResult +
+                                    "\n" + nativeGpuSelfTest();
+                            else result = result + "\n" + frameResult;
                         }
                     }
                 } catch (Throwable error) {
@@ -555,9 +585,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             String result;
             try {
                 nativeStop();
-                result = target != null && target.isValid()
-                        ? nativeStart(target)
-                        : "Vulkan aguardando: Surface redimensionada indisponivel.";
+                result = initializeVulkan(target);
                 nativeReady = result != null &&
                         result.startsWith("VULKAN_ANDROID_INICIALIZADO");
                 if (!nativeReady) nativeStop();
