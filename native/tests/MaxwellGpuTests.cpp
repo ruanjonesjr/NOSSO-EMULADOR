@@ -549,6 +549,46 @@ void testPackedRgbaVertexFormats() {
 }
 
  
+void testPackedB10G11R11UnsignedFloatVertexFormat() {
+    nosso::Maxwell3DEngine::DrawCommand command{};
+    command.assembledIndices = {0, 1, 2};
+    command.vertexAttributes.push_back({0, 0, 0, 0x31, 7, 4, true, false});
+    nosso::Maxwell3DEngine::VertexStream stream{};
+    stream.slot = 0;
+    stream.firstVertex = 0;
+    stream.stride = 4;
+
+    const uint32_t packed =
+        (15U << 6U) | (14U << 17U) | (16U << 27U); // R=1, G=0.5, B=2.
+    for (int i = 0; i < 3; ++i) {
+        stream.data.push_back(static_cast<uint8_t>(packed));
+        stream.data.push_back(static_cast<uint8_t>(packed >> 8U));
+        stream.data.push_back(static_cast<uint8_t>(packed >> 16U));
+        stream.data.push_back(static_cast<uint8_t>(packed >> 24U));
+    }
+    command.vertexStreams.push_back(stream);
+
+    std::vector<std::array<float, 4>> decoded;
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded.size() == 96,
+            "B10G11R11 packed unsigned-float vertices decode");
+    require(decoded[0][0] == 1.0f &&
+            decoded[0][1] == 0.5f &&
+            decoded[0][2] == 2.0f &&
+            decoded[0][3] == 1.0f,
+            "R11G11B10 exponent and mantissa fields expand to finite floats");
+
+    // An all-ones exponent encodes infinity/NaN and must be rejected before
+    // values reach interpolation or Vulkan vertex buffers.
+    command.vertexStreams[0].data[0] = 0xC0U; // exponent 31, mantissa zero.
+    command.vertexStreams[0].data[1] = 0x07U;
+    command.vertexStreams[0].data[2] = 0x00U;
+    command.vertexStreams[0].data[3] = 0x00U;
+    require(!nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded.empty(),
+            "non-finite packed unsigned-float components are rejected");
+}
+
 void testPackedA2B10G10R10VertexFormat() {
     nosso::Maxwell3DEngine::DrawCommand command{};
     command.assembledIndices = {0, 1, 2};
@@ -587,6 +627,7 @@ int main() {
     testMaxwellFloatVertexDecode();
     testNormalizedIntegerVertexFormats();
     testPackedRgbaVertexFormats();
+    testPackedB10G11R11UnsignedFloatVertexFormat();
     testPackedA2B10G10R10VertexFormat();
     testDrawPacketForwardsColorNormalAndTexcoord();
     testDrawPacketBuildsPointLineAndTriangleLists();

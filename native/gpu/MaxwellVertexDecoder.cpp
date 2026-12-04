@@ -30,6 +30,7 @@ FormatInfo formatInfo(uint32_t format) noexcept {
         case 0x1D: return {1, 1}; // R8
         case 0x2F: return {4, 1}; // A8B8G8R8 packed bytes
         case 0x30: return {4, 0}; // A2B10G10R10 packed word
+        case 0x31: return {3, 0}; // B10G11R11 unsigned-float packed word
         case 0x33: return {4, 1}; // X8B8G8R8 packed bytes
         case 0x32: return {2, 1}; // G8R8
         case 0x34: return {1, 1}; // A8
@@ -59,6 +60,30 @@ int64_t signExtend(uint32_t value, uint32_t bits) noexcept {
     return (bounded & sign) != 0U
         ? static_cast<int64_t>(bounded) - static_cast<int64_t>(uint64_t{1} << bits)
         : static_cast<int64_t>(bounded);
+}
+
+// R11G11B10 uses unsigned 5-bit exponents with 6/6/5 mantissa bits.
+bool decodeUnsignedFloat(uint32_t raw, uint32_t mantissaBits,
+                         float& output) noexcept {
+    constexpr uint32_t exponentMask = 0x1FU;
+    constexpr int exponentBias = 15;
+    const uint32_t mantissaMask = (1U << mantissaBits) - 1U;
+    const uint32_t mantissa = raw & mantissaMask;
+    const uint32_t exponent = (raw >> mantissaBits) & exponentMask;
+    if (exponent == exponentMask) {
+        if (mantissa != 0U) return false; // NaN is not safe for the render path.
+        return false; // Infinity is rejected as non-finite vertex input.
+    }
+    if (exponent == 0U) {
+        output = std::ldexp(static_cast<float>(mantissa),
+                            1 - exponentBias - static_cast<int>(mantissaBits));
+    } else {
+        const float significand = 1.0f +
+            static_cast<float>(mantissa) / static_cast<float>(1U << mantissaBits);
+        output = std::ldexp(significand,
+                            static_cast<int>(exponent) - exponentBias);
+    }
+    return std::isfinite(output);
 }
 
 bool decodeComponent(const uint8_t* bytes, uint32_t width,
@@ -121,16 +146,21 @@ bool MaxwellVertexDecoder::decode(
         if (!attribute.active) continue;
         const FormatInfo format = formatInfo(attribute.format);
         const bool packed1010102 = attribute.format == 0x30U;
+        const bool packed111110 = attribute.format == 0x31U;
         if (format.components == 0U ||
-            (!packed1010102 && format.componentBytes == 0U) ||
+            ((!packed1010102 && !packed111110) && format.componentBytes == 0U) ||
             attribute.index >= 32U ||
-            attribute.byteSize != (packed1010102 ? 4U :
+            attribute.byteSize != ((packed1010102 || packed111110) ? 4U :
                 static_cast<uint32_t>(format.components) * format.componentBytes)) {
             output.clear();
             return false;
         }
         if (attribute.numericalType == 7U &&
-            (packed1010102 || format.componentBytes != 4U)) {
+            (!packed111110 && (packed1010102 || format.componentBytes != 4U))) {
+            output.clear();
+            return false;
+        }
+        if (packed111110 && attribute.numericalType != 7U) {
             output.clear();
             return false;
         }
@@ -174,7 +204,21 @@ bool MaxwellVertexDecoder::decode(
                 output[vertex * 32U + attribute.index];
             const uint8_t* input =
                 stream->data.data() + static_cast<std::size_t>(offset);
-            if (packed1010102) {
+            if (packed111110) {
+                const uint32_t packed = readUnsigned(input, 4U);
+                const uint32_t widths[3] = {11U, 11U, 10U};
+                const uint32_t shifts[3] = {0U, 11U, 22U};
+                const uint32_t mantissas[3] = {6U, 6U, 5U};
+                for (uint32_t component = 0; component < 3U; ++component) {
+                    const uint32_t raw = (packed >> shifts[component]) &
+                        ((1U << widths[component]) - 1U);
+                    if (!decodeUnsignedFloat(raw, mantissas[component],
+                                             destination[component])) {
+                        output.clear();
+                        return false;
+                    }
+                }
+            } else if (packed1010102) {
                 const uint32_t packed = readUnsigned(input, 4U);
                 const uint32_t widths[4] = {10U, 10U, 10U, 2U};
                 const uint32_t shifts[4] = {0U, 10U, 20U, 30U};
