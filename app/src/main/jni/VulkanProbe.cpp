@@ -28,6 +28,7 @@
 #include "../../../../native/fs/XciImage.hpp"
 #include "../../../../native/fs/FileDescriptorByteSource.hpp"
 #include "../../../../native/gpu/MaxwellGpu.hpp"
+#include "../../../../native/gpu/MaxwellFrameQueue.hpp"
 
 namespace {
 VkInstance instance = VK_NULL_HANDLE;
@@ -47,12 +48,9 @@ VkBuffer geometryBuffer = VK_NULL_HANDLE;
 VkDeviceMemory geometryMemory = VK_NULL_HANDLE;
 VkDeviceSize geometryCapacity = 4U * 1024U * 1024U;
 VkMemoryPropertyFlags geometryMemoryFlags = 0;
-std::mutex geometryMutex;
-std::vector<nosso::Maxwell3DEngine::RenderVertex> pendingGeometry;
-nosso::Maxwell3DEngine::Viewport pendingViewport{};
-nosso::Maxwell3DEngine::Scissor pendingScissor{};
-nosso::Maxwell3DEngine::Primitive pendingPrimitive{nosso::Maxwell3DEngine::Primitive::Triangles};
-nosso::Maxwell3DEngine::DepthState pendingDepthState{};
+nosso::MaxwellFrameQueue pendingDrawQueue{
+    static_cast<std::size_t>(geometryCapacity / sizeof(nosso::Maxwell3DEngine::RenderVertex))
+};
 VkCommandPool commandPool = VK_NULL_HANDLE;
 VkSemaphore imageAvailable = VK_NULL_HANDLE;
 VkSemaphore renderFinished = VK_NULL_HANDLE;
@@ -175,7 +173,7 @@ void destroyBackend() {
     geometryBuffer = VK_NULL_HANDLE;
     geometryMemory = VK_NULL_HANDLE;
     geometryMemoryFlags = 0;
-    { std::lock_guard<std::mutex> lock(geometryMutex); pendingGeometry.clear(); pendingViewport = {}; pendingScissor = {}; pendingPrimitive = nosso::Maxwell3DEngine::Primitive::Triangles; pendingDepthState = {}; }
+    pendingDrawQueue.reset();
     commandPool = VK_NULL_HANDLE;
     imageAvailable = VK_NULL_HANDLE;
     renderFinished = VK_NULL_HANDLE;
@@ -625,22 +623,19 @@ std::string drawFrame() {
     if (imageIndex >= commandBuffers.size() || imageIndex >= framebuffers.size())
         return "ERRO: indice de imagem fora dos recursos de frame.";
 
+    auto frame = pendingDrawQueue.takeFrame();
+    if (frame.vertexCount > geometryCapacity / sizeof(nosso::Maxwell3DEngine::RenderVertex) ||
+        frame.vertexCount > static_cast<std::size_t>(UINT32_MAX))
+        return "ERRO: geometria acumulada excede o buffer de vertices Vulkan.";
+
     std::vector<nosso::Maxwell3DEngine::RenderVertex> vertices;
-    nosso::Maxwell3DEngine::Viewport guestViewport{};
-    nosso::Maxwell3DEngine::Scissor guestScissor{};
-    nosso::Maxwell3DEngine::Primitive guestPrimitive{nosso::Maxwell3DEngine::Primitive::Triangles};
-    nosso::Maxwell3DEngine::DepthState guestDepth{};
-    {
-        std::lock_guard<std::mutex> lock(geometryMutex);
-        vertices = pendingGeometry;
-        guestViewport = pendingViewport;
-        guestScissor = pendingScissor;
-        guestPrimitive = pendingPrimitive;
-        guestDepth = pendingDepthState;
+    try {
+        vertices.reserve(frame.vertexCount);
+        for (const auto& draw : frame.draws)
+            vertices.insert(vertices.end(), draw.vertices.begin(), draw.vertices.end());
+    } catch (...) {
+        return "ERRO: memoria insuficiente para consolidar os desenhos do frame.";
     }
-    if (vertices.size() > geometryCapacity / sizeof(vertices[0]) ||
-        vertices.size() > static_cast<std::size_t>(UINT32_MAX))
-        return "ERRO: pacote Maxwell excede o buffer de vertices Vulkan.";
     if (!vertices.empty()) {
         const VkDeviceSize bytes = vertices.size() * sizeof(vertices[0]);
         void* mapped = nullptr;
@@ -678,60 +673,70 @@ std::string drawFrame() {
     render.clearValueCount = 2;
     render.pClearValues = clearValues;
     vkCmdBeginRenderPass(command, &render, VK_SUBPASS_CONTENTS_INLINE);
-    const std::size_t topologyIndex = guestPrimitive == nosso::Maxwell3DEngine::Primitive::Points ? 0U :
-        guestPrimitive == nosso::Maxwell3DEngine::Primitive::Lines ? 1U : 2U;
-    const std::size_t compareIndex = static_cast<std::size_t>(guestDepth.compare);
-    if (compareIndex >= 8U)
-        return "ERRO: comparador Maxwell de profundidade invalido.";
-    const std::size_t pipelineIndex = topologyIndex * 32U +
-        (guestDepth.testEnabled ? 16U : 0U) +
-        (guestDepth.writeEnabled ? 8U : 0U) + compareIndex;
-    if (pipelineIndex >= graphicsPipelines.size() || !graphicsPipelines[pipelineIndex])
-        return "ERRO: pipeline Vulkan ausente para o estado de profundidade.";
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipelines[pipelineIndex]);
-    VkViewport viewport{};
-    viewport.width = static_cast<float>(swapchainExtent.width);
-    viewport.height = static_cast<float>(swapchainExtent.height);
-    viewport.minDepth = 0.0f;
-    viewport.maxDepth = 1.0f;
-    if (guestViewport.valid && std::isfinite(guestViewport.x) &&
-        std::isfinite(guestViewport.y) && std::isfinite(guestViewport.width) &&
-        std::isfinite(guestViewport.height) && guestViewport.width > 0.0f &&
-        guestViewport.height > 0.0f && std::isfinite(guestViewport.minDepth) &&
-        std::isfinite(guestViewport.maxDepth)) {
-        viewport.x = guestViewport.x;
-        viewport.y = guestViewport.y;
-        viewport.width = guestViewport.width;
-        viewport.height = guestViewport.height;
-        viewport.minDepth = std::clamp(guestViewport.minDepth, 0.0f, 1.0f);
-        viewport.maxDepth = std::clamp(guestViewport.maxDepth, viewport.minDepth, 1.0f);
-    }
-    VkRect2D scissor{};
-    scissor.extent = swapchainExtent;
-    if (guestScissor.valid && guestScissor.enabled) {
-        const int64_t left = std::clamp<int64_t>(guestScissor.x, 0, swapchainExtent.width);
-        const int64_t top = std::clamp<int64_t>(guestScissor.y, 0, swapchainExtent.height);
-        const int64_t right = std::clamp<int64_t>(
-            static_cast<int64_t>(guestScissor.x) + guestScissor.width,
-            left, swapchainExtent.width);
-        const int64_t bottom = std::clamp<int64_t>(
-            static_cast<int64_t>(guestScissor.y) + guestScissor.height,
-            top, swapchainExtent.height);
-        scissor.offset = {static_cast<int32_t>(left), static_cast<int32_t>(top)};
-        scissor.extent = {static_cast<uint32_t>(right - left),
-                          static_cast<uint32_t>(bottom - top)};
-    }
-    vkCmdSetViewport(command, 0, 1, &viewport);
-    vkCmdSetScissor(command, 0, 1, &scissor);
-    const bool validPrimitiveCount = guestPrimitive == nosso::Maxwell3DEngine::Primitive::Points
-        ? !vertices.empty()
-        : guestPrimitive == nosso::Maxwell3DEngine::Primitive::Lines
-            ? vertices.size() >= 2U && (vertices.size() % 2U) == 0U
-            : vertices.size() >= 3U && (vertices.size() % 3U) == 0U;
-    if (validPrimitiveCount) {
+
+    if (!vertices.empty()) {
         const VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(command, 0, 1, &geometryBuffer, &offset);
-        vkCmdDraw(command, static_cast<uint32_t>(vertices.size()), 1, 0, 0);
+    }
+
+    uint32_t firstVertex = 0;
+    for (const auto& draw : frame.draws) {
+        const std::size_t topologyIndex =
+            draw.primitive == nosso::Maxwell3DEngine::Primitive::Points ? 0U :
+            draw.primitive == nosso::Maxwell3DEngine::Primitive::Lines ? 1U : 2U;
+        const std::size_t compareIndex = static_cast<std::size_t>(draw.depth.compare);
+        const std::size_t pipelineIndex = topologyIndex * 32U +
+            (draw.depth.testEnabled ? 16U : 0U) +
+            (draw.depth.writeEnabled ? 8U : 0U) + compareIndex;
+        if (compareIndex >= 8U || pipelineIndex >= graphicsPipelines.size() ||
+            !graphicsPipelines[pipelineIndex])
+            continue;
+
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          graphicsPipelines[pipelineIndex]);
+
+        VkViewport viewport{};
+        viewport.width = static_cast<float>(swapchainExtent.width);
+        viewport.height = static_cast<float>(swapchainExtent.height);
+        viewport.minDepth = 0.0f;
+        viewport.maxDepth = 1.0f;
+        const auto& guestViewport = draw.viewport;
+        if (guestViewport.valid && std::isfinite(guestViewport.x) &&
+            std::isfinite(guestViewport.y) && std::isfinite(guestViewport.width) &&
+            std::isfinite(guestViewport.height) && guestViewport.width > 0.0f &&
+            guestViewport.height > 0.0f && std::isfinite(guestViewport.minDepth) &&
+            std::isfinite(guestViewport.maxDepth)) {
+            viewport.x = guestViewport.x;
+            viewport.y = guestViewport.y;
+            viewport.width = guestViewport.width;
+            viewport.height = guestViewport.height;
+            viewport.minDepth = std::clamp(guestViewport.minDepth, 0.0f, 1.0f);
+            viewport.maxDepth = std::clamp(guestViewport.maxDepth, viewport.minDepth, 1.0f);
+        }
+
+        VkRect2D scissor{};
+        scissor.extent = swapchainExtent;
+        const auto& guestScissor = draw.scissor;
+        if (guestScissor.valid && guestScissor.enabled) {
+            const int64_t left = std::clamp<int64_t>(
+                guestScissor.x, 0, swapchainExtent.width);
+            const int64_t top = std::clamp<int64_t>(
+                guestScissor.y, 0, swapchainExtent.height);
+            const int64_t right = std::clamp<int64_t>(
+                static_cast<int64_t>(guestScissor.x) + guestScissor.width,
+                left, swapchainExtent.width);
+            const int64_t bottom = std::clamp<int64_t>(
+                static_cast<int64_t>(guestScissor.y) + guestScissor.height,
+                top, swapchainExtent.height);
+            scissor.offset = {static_cast<int32_t>(left), static_cast<int32_t>(top)};
+            scissor.extent = {static_cast<uint32_t>(right - left),
+                              static_cast<uint32_t>(bottom - top)};
+        }
+        vkCmdSetViewport(command, 0, 1, &viewport);
+        vkCmdSetScissor(command, 0, 1, &scissor);
+        vkCmdDraw(command, static_cast<uint32_t>(draw.vertices.size()),
+                  1, firstVertex, 0);
+        firstVertex += static_cast<uint32_t>(draw.vertices.size());
     }
     vkCmdEndRenderPass(command);
     result = vkEndCommandBuffer(command);
@@ -788,12 +793,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
                 : command.renderPrimitive == nosso::Maxwell3DEngine::Primitive::Triangles
                     ? count >= 3U && (count % 3U) == 0U : false;
         if (!validCount) return;
-        std::lock_guard<std::mutex> lock(geometryMutex);
-        pendingGeometry = command.renderVertices;
-        pendingViewport = command.viewport;
-        pendingScissor = command.scissor;
-        pendingPrimitive = command.renderPrimitive;
-        pendingDepthState = command.depth;
+        pendingDrawQueue.enqueue(command);
     });
     nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
     if (!nativeWindow) {
