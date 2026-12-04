@@ -48,11 +48,14 @@ uint32_t readUnsigned(const uint8_t* bytes, uint32_t width) noexcept {
     return value;
 }
 
-int32_t signExtend(uint32_t value, uint32_t bits) noexcept {
-    const uint32_t sign = 1U << (bits - 1U);
-    const uint32_t mask = (1U << bits) - 1U;
-    value &= mask;
-    return static_cast<int32_t>((value ^ sign) - sign);
+int64_t signExtend(uint32_t value, uint32_t bits) noexcept {
+    const uint64_t mask = bits == 32U ? UINT32_MAX :
+        ((uint64_t{1} << bits) - 1U);
+    const uint64_t sign = uint64_t{1} << (bits - 1U);
+    const uint64_t bounded = static_cast<uint64_t>(value) & mask;
+    return (bounded & sign) != 0U
+        ? static_cast<int64_t>(bounded) - static_cast<int64_t>(uint64_t{1} << bits)
+        : static_cast<int64_t>(bounded);
 }
 
 bool decodeComponent(const uint8_t* bytes, uint32_t width,
@@ -66,10 +69,10 @@ bool decodeComponent(const uint8_t* bytes, uint32_t width,
     }
 
     if (numericalType == 1U) { // SNORM
-        const int32_t signedValue = signExtend(raw, bits);
-        const int32_t maximum = (1 << (bits - 1U)) - 1;
-        output = std::max(-1.0f, static_cast<float>(signedValue) /
-                                   static_cast<float>(maximum));
+        const int64_t signedValue = signExtend(raw, bits);
+        const int64_t maximum = (int64_t{1} << (bits - 1U)) - 1;
+        output = std::max(-1.0f, static_cast<float>(
+            static_cast<double>(signedValue) / static_cast<double>(maximum)));
         return true;
     }
     if (numericalType == 2U) { // UNORM
