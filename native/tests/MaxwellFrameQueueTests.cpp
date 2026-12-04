@@ -69,8 +69,8 @@ void testCapacityAndMalformedDrawRejection() {
     require(!queue.enqueue(tooLarge), "draw above remaining budget rejected");
     require(!queue.enqueue(malformed), "incomplete line list rejected");
     auto stats = queue.statistics();
-    require(stats.acceptedDraws == 1 && stats.droppedDraws == 1 &&
-            stats.queuedVertices == 3, "overflow does not corrupt queued frame");
+    require(stats.acceptedDraws == 1 && stats.droppedDraws == 2 &&
+            stats.queuedVertices == 3, "rejected submissions do not corrupt queued frame");
     auto frame = queue.takeFrame();
     require(frame.draws.size() == 1 && frame.vertexCount == 3,
             "valid draw survives rejected submissions");

@@ -23,13 +23,14 @@ bool MaxwellFrameQueue::validPrimitive(
 
 bool MaxwellFrameQueue::enqueue(
         const Maxwell3DEngine::DrawCommand& command) noexcept {
-    if (!command.renderPacketValid ||
-        !validPrimitive(command.renderPrimitive, command.renderVertices.size()))
-        return false;
-
     std::lock_guard<std::mutex> lock(mutex_);
-    if (command.renderVertices.size() > maxVertices_ -
-            (queuedVertices_ > maxVertices_ ? maxVertices_ : queuedVertices_)) {
+    if (!command.renderPacketValid ||
+        !validPrimitive(command.renderPrimitive, command.renderVertices.size())) {
+        ++droppedDraws_;
+        return false;
+    }
+    if (queuedVertices_ > maxVertices_ ||
+        command.renderVertices.size() > maxVertices_ - queuedVertices_) {
         ++droppedDraws_;
         return false;
     }

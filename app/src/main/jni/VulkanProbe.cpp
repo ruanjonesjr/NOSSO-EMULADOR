@@ -681,6 +681,8 @@ std::string drawFrame() {
 
     uint32_t firstVertex = 0;
     for (const auto& draw : frame.draws) {
+        const uint32_t drawFirstVertex = firstVertex;
+        firstVertex += static_cast<uint32_t>(draw.vertices.size());
         const std::size_t topologyIndex =
             draw.primitive == nosso::Maxwell3DEngine::Primitive::Points ? 0U :
             draw.primitive == nosso::Maxwell3DEngine::Primitive::Lines ? 1U : 2U;
@@ -735,8 +737,7 @@ std::string drawFrame() {
         vkCmdSetViewport(command, 0, 1, &viewport);
         vkCmdSetScissor(command, 0, 1, &scissor);
         vkCmdDraw(command, static_cast<uint32_t>(draw.vertices.size()),
-                  1, firstVertex, 0);
-        firstVertex += static_cast<uint32_t>(draw.vertices.size());
+                  1, drawFirstVertex, 0);
     }
     vkCmdEndRenderPass(command);
     result = vkEndCommandBuffer(command);
