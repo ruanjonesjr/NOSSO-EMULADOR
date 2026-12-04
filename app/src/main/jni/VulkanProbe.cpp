@@ -997,12 +997,36 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
     modes.resize(modeCount);
 
+    // Algumas implementacoes Vulkan podem anunciar um unico formato
+    // VK_FORMAT_UNDEFINED: nesse caso a aplicacao escolhe qualquer formato
+    // suportado, mantendo o colorspace anunciado pela Surface.
     VkSurfaceFormatKHR chosen = formats[0];
-    for (const auto& format : formats) {
-        if (format.format == VK_FORMAT_R8G8B8A8_UNORM ||
-            format.format == VK_FORMAT_B8G8R8A8_UNORM) {
-            chosen = format;
-            break;
+    if (formats.size() == 1 && formats[0].format == VK_FORMAT_UNDEFINED) {
+        chosen.format = VK_FORMAT_B8G8R8A8_UNORM;
+    } else {
+        const VkFormat preferredFormats[] = {
+            VK_FORMAT_B8G8R8A8_UNORM,
+            VK_FORMAT_R8G8B8A8_UNORM,
+            VK_FORMAT_B8G8R8A8_SRGB,
+            VK_FORMAT_R8G8B8A8_SRGB
+        };
+        bool preferredFound = false;
+        for (VkFormat preferred : preferredFormats) {
+            const auto match = std::find_if(formats.begin(), formats.end(),
+                [preferred](const VkSurfaceFormatKHR& candidate) {
+                    return candidate.format == preferred;
+                });
+            if (match != formats.end()) {
+                chosen = *match;
+                preferredFound = true;
+                break;
+            }
+        }
+        if (!preferredFound && chosen.format == VK_FORMAT_UNDEFINED) {
+            const std::string message =
+                "ERRO: Surface anunciou VK_FORMAT_UNDEFINED junto de formatos inconsistentes.";
+            destroyBackend();
+            return env->NewStringUTF(message.c_str());
         }
     }
     swapchainFormat = chosen.format;
