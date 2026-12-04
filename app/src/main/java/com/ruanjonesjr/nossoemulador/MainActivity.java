@@ -27,6 +27,7 @@ import java.io.InputStream;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static final int REQUEST_OPEN_FILE = 1001;
@@ -52,6 +53,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private volatile boolean nativeReady;
     private volatile Surface renderSurface;
     private volatile boolean nativeStartInProgress;
+    // Invalida tarefas enfileiradas quando a Surface muda ou e destruida.
+    private final AtomicLong surfaceGeneration = new AtomicLong(0);
     private int renderSurfaceWidth;
     private int renderSurfaceHeight;
     private final ExecutorService nativeExecutor = Executors.newSingleThreadExecutor(r ->
@@ -557,6 +560,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override public void surfaceCreated(SurfaceHolder holder) {
+        surfaceGeneration.incrementAndGet();
         renderSurface = holder.getSurface();
         renderSurfaceWidth = 0;
         renderSurfaceHeight = 0;
@@ -579,13 +583,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         // de tamanho. Recriar todo o backend garante que nenhuma imagem,
         // framebuffer ou extent antigo continue associado à nova Surface.
         final Surface target = renderSurface;
+        final long generation = surfaceGeneration.get();
         nativeReady = false;
         nativeStartInProgress = true;
         nativeExecutor.execute(() -> {
             String result;
             try {
                 nativeStop();
-                result = initializeVulkan(target);
+                if (generation != surfaceGeneration.get() || target == null || !target.isValid()) {
+                    result = "Surface mudou antes da recriacao; tarefa Vulkan cancelada.";
+                } else {
+                    result = initializeVulkan(target);
+                }
                 nativeReady = result != null &&
                         result.startsWith("VULKAN_ANDROID_INICIALIZADO");
                 if (!nativeReady) nativeStop();
@@ -607,12 +616,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        surfaceGeneration.incrementAndGet();
         renderSurface = null;
         nativeReady = false;
         nativeExecutor.execute(MainActivity::nativeStop);
     }
 
     @Override protected void onDestroy() {
+        surfaceGeneration.incrementAndGet();
         renderSurface = null;
         nativeReady = false;
         nativeExecutor.execute(MainActivity::nativeStop);
