@@ -957,7 +957,23 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
             VkBool32 canPresent = VK_FALSE;
             const VkResult presentResult =
                 vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, surface, &canPresent);
-            if (presentResult != VK_SUCCESS || !canPresent) continue;
+            if (presentResult != VK_SUCCESS) {
+                std::ostringstream detail;
+                detail << "device=" << candidateProperties.deviceName
+                       << " queueFamily=" << i << " "
+                       << vkResultName(presentResult) << " ("
+                       << static_cast<int>(presentResult) << ")";
+                vulkanLog("QUEUE_PRESENT_QUERY_FAILED", detail.str().c_str());
+                continue;
+            }
+            if (!canPresent) {
+                std::ostringstream detail;
+                detail << "device=" << candidateProperties.deviceName
+                       << " queueFamily=" << i
+                       << " suporta GRAPHICS mas nao PRESENT";
+                vulkanLog("QUEUE_PRESENT_UNSUPPORTED", detail.str().c_str());
+                continue;
+            }
 
             int score = 0;
             if (candidateProperties.vendorID == 0x5143U) score += 10000; // Qualcomm / Adreno
@@ -982,6 +998,14 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     gpuName = selectedProperties.deviceName;
+    {
+        std::ostringstream detail;
+        detail << "GPU selecionada: " << selectedProperties.deviceName
+               << " vendorID=0x" << std::hex << selectedProperties.vendorID
+               << " deviceID=0x" << selectedProperties.deviceID
+               << " queueFamily=" << std::dec << queueFamily;
+        vulkanLog("GPU_SELECTED", detail.str().c_str());
+    }
     VkPhysicalDeviceFeatures supportedFeatures{};
     vkGetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
 
