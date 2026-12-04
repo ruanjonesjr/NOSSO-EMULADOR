@@ -52,6 +52,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private volatile boolean nativeReady;
     private volatile Surface renderSurface;
     private volatile boolean nativeStartInProgress;
+    private int renderSurfaceWidth;
+    private int renderSurfaceHeight;
     private final ExecutorService nativeExecutor = Executors.newSingleThreadExecutor(r ->
             new Thread(r, "NativeEmulator"));
 
@@ -223,15 +225,28 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     if (target == null || !target.isValid()) {
                         result = "Vulkan aguardando: a superfície Android ainda não está disponível.";
                     } else if (nativeReady) {
-                        result = nativeGpuSelfTest();
+                        String frameResult = nativeRender();
+                        if (frameResult == null || !frameResult.startsWith("FRAME_OK:")) {
+                            nativeReady = false;
+                            result = frameResult + "\nVulkan precisa ser inicializado novamente.";
+                        } else {
+                            result = frameResult + "\n" + nativeGpuSelfTest();
+                        }
                     } else {
                         nativeStartInProgress = true;
                         result = nativeStart(target);
                         nativeReady = result != null &&
                                 result.startsWith("VULKAN_ANDROID_INICIALIZADO");
                         if (nativeReady) {
-                            result = result + "\n" + nativeRender() +
-                                    "\n" + nativeGpuSelfTest();
+                            String frameResult = nativeRender();
+                            if (frameResult == null || !frameResult.startsWith("FRAME_OK:")) {
+                                nativeReady = false;
+                                result = result + "\n" + frameResult +
+                                        "\nVulkan interrompido: o frame de verificacao falhou; backend encerrado.";
+                            } else {
+                                result = result + "\n" + frameResult +
+                                        "\n" + nativeGpuSelfTest();
+                            }
                         }
                     }
                 } catch (Throwable error) {
@@ -513,6 +528,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public void surfaceCreated(SurfaceHolder holder) {
         renderSurface = holder.getSurface();
+        renderSurfaceWidth = 0;
+        renderSurfaceHeight = 0;
         nativeReady = false;
         runOnUiThread(() -> {
             gpuStatus.setText("Superfície Android pronta. Vulkan será iniciado somente quando solicitado.");
@@ -521,9 +538,44 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        // A mudança de tamanho não recria o dispositivo Vulkan.
-        // A superfície atual será usada na próxima inicialização solicitada.
         renderSurface = holder.getSurface();
+        boolean resized = renderSurfaceWidth != 0 &&
+                (renderSurfaceWidth != width || renderSurfaceHeight != height);
+        renderSurfaceWidth = width;
+        renderSurfaceHeight = height;
+        if (!resized || !nativeReady || nativeStartInProgress) return;
+
+        // Android invalida a compatibilidade da swapchain quando a Surface muda
+        // de tamanho. Recriar todo o backend garante que nenhuma imagem,
+        // framebuffer ou extent antigo continue associado à nova Surface.
+        final Surface target = renderSurface;
+        nativeReady = false;
+        nativeStartInProgress = true;
+        nativeExecutor.execute(() -> {
+            String result;
+            try {
+                nativeStop();
+                result = target != null && target.isValid()
+                        ? nativeStart(target)
+                        : "Vulkan aguardando: Surface redimensionada indisponivel.";
+                nativeReady = result != null &&
+                        result.startsWith("VULKAN_ANDROID_INICIALIZADO");
+                if (!nativeReady) nativeStop();
+            } catch (Throwable error) {
+                nativeReady = false;
+                nativeStop();
+                result = "Falha ao recriar Vulkan apos redimensionamento: " + error;
+            } finally {
+                nativeStartInProgress = false;
+            }
+            final String diagnostic = result;
+            runOnUiThread(() -> {
+                gpuStatus.setText(diagnostic);
+                status.setText(nativeReady
+                        ? "Vulkan recriado para a nova Surface"
+                        : "Vulkan aguardando nova inicializacao");
+            });
+        });
     }
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
