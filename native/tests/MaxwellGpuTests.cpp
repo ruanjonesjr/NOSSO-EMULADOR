@@ -548,6 +548,34 @@ void testPackedRgbaVertexFormats() {
             "packed byte format rejects unsupported floating-point interpretation");
 }
 
+ 
+void testPackedA2B10G10R10VertexFormat() {
+    nosso::Maxwell3DEngine::DrawCommand command{};
+    command.assembledIndices = {0, 1, 2};
+    command.vertexAttributes.push_back({0, 0, 0, 0x30, 2, 4, true, false});
+    nosso::Maxwell3DEngine::VertexStream stream{};
+    stream.slot = 0;
+    stream.firstVertex = 0;
+    stream.stride = 4;
+    const uint32_t packed = (1023U) | (512U << 10U) |
+                            (256U << 20U) | (3U << 30U);
+    for (int i = 0; i < 3; ++i) {
+        stream.data.push_back(static_cast<uint8_t>(packed));
+        stream.data.push_back(static_cast<uint8_t>(packed >> 8U));
+        stream.data.push_back(static_cast<uint8_t>(packed >> 16U));
+        stream.data.push_back(static_cast<uint8_t>(packed >> 24U));
+    }
+    command.vertexStreams.push_back(stream);
+    std::vector<std::array<float, 4>> decoded;
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded),
+            "A2B10G10R10 normalized vertex format decodes");
+    require(decoded[0][0] == 1.0f &&
+            decoded[0][1] > 0.50f && decoded[0][1] < 0.502f &&
+            decoded[0][2] > 0.249f && decoded[0][2] < 0.251f &&
+            decoded[0][3] == 1.0f,
+            "packed 10:10:10:2 channels normalize using each component width");
+}
+
 }
 int main() {
     testPushbufferToMaxwellDraw();
@@ -559,6 +587,7 @@ int main() {
     testMaxwellFloatVertexDecode();
     testNormalizedIntegerVertexFormats();
     testPackedRgbaVertexFormats();
+    testPackedA2B10G10R10VertexFormat();
     testDrawPacketForwardsColorNormalAndTexcoord();
     testDrawPacketBuildsPointLineAndTriangleLists();
     testDrawPacketRejectsMissingOrMalformedPosition();

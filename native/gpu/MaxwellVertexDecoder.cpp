@@ -29,6 +29,7 @@ FormatInfo formatInfo(uint32_t format) noexcept {
         case 0x1B: return {1, 2}; // R16
         case 0x1D: return {1, 1}; // R8
         case 0x2F: return {4, 1}; // A8B8G8R8 packed bytes
+        case 0x30: return {4, 0}; // A2B10G10R10 packed word
         case 0x33: return {4, 1}; // X8B8G8R8 packed bytes
         case 0x32: return {2, 1}; // G8R8
         case 0x34: return {1, 1}; // A8
@@ -119,14 +120,17 @@ bool MaxwellVertexDecoder::decode(
     for (const auto& attribute : command.vertexAttributes) {
         if (!attribute.active) continue;
         const FormatInfo format = formatInfo(attribute.format);
-        if (format.components == 0U || format.componentBytes == 0U ||
+        const bool packed1010102 = attribute.format == 0x30U;
+        if (format.components == 0U ||
+            (!packed1010102 && format.componentBytes == 0U) ||
             attribute.index >= 32U ||
-            attribute.byteSize != static_cast<uint32_t>(format.components) *
-                                  format.componentBytes) {
+            attribute.byteSize != (packed1010102 ? 4U :
+                static_cast<uint32_t>(format.components) * format.componentBytes)) {
             output.clear();
             return false;
         }
-        if (attribute.numericalType == 7U && format.componentBytes != 4U) {
+        if (attribute.numericalType == 7U &&
+            (packed1010102 || format.componentBytes != 4U)) {
             output.clear();
             return false;
         }
@@ -170,14 +174,46 @@ bool MaxwellVertexDecoder::decode(
                 output[vertex * 32U + attribute.index];
             const uint8_t* input =
                 stream->data.data() + static_cast<std::size_t>(offset);
-            for (uint32_t component = 0;
-                 component < format.components; ++component) {
-                if (!decodeComponent(input + component * format.componentBytes,
-                                     format.componentBytes,
-                                     attribute.numericalType,
-                                     destination[component])) {
-                    output.clear();
-                    return false;
+            if (packed1010102) {
+                const uint32_t packed = readUnsigned(input, 4U);
+                const uint32_t widths[4] = {10U, 10U, 10U, 2U};
+                const uint32_t shifts[4] = {0U, 10U, 20U, 30U};
+                for (uint32_t component = 0; component < 4U; ++component) {
+                    const uint32_t width = widths[component];
+                    const uint32_t raw = (packed >> shifts[component]) &
+                        ((1U << width) - 1U);
+                    if (attribute.numericalType == 1U) {
+                        const int64_t signedValue = signExtend(raw, width);
+                        const int64_t maximum = (int64_t{1} << (width - 1U)) - 1;
+                        destination[component] = std::max(-1.0f,
+                            static_cast<float>(static_cast<double>(signedValue) /
+                                               static_cast<double>(maximum)));
+                    } else if (attribute.numericalType == 2U) {
+                        destination[component] = static_cast<float>(
+                            static_cast<double>(raw) /
+                            static_cast<double>((1U << width) - 1U));
+                    } else if (attribute.numericalType == 3U ||
+                               attribute.numericalType == 6U) {
+                        destination[component] =
+                            static_cast<float>(signExtend(raw, width));
+                    } else if (attribute.numericalType == 4U ||
+                               attribute.numericalType == 5U) {
+                        destination[component] = static_cast<float>(raw);
+                    } else {
+                        output.clear();
+                        return false;
+                    }
+                }
+            } else {
+                for (uint32_t component = 0;
+                     component < format.components; ++component) {
+                    if (!decodeComponent(input + component * format.componentBytes,
+                                         format.componentBytes,
+                                         attribute.numericalType,
+                                         destination[component])) {
+                        output.clear();
+                        return false;
+                    }
                 }
             }
             if (attribute.swapRedBlue && format.components >= 3U)
