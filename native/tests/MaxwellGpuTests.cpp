@@ -459,6 +459,55 @@ void testInvalidGpuAddressAndReset() {
 }
 
 
+
+void testNormalizedIntegerVertexFormats() {
+    nosso::Maxwell3DEngine::DrawCommand command{};
+    command.assembledIndices = {0, 1, 2};
+    command.vertexAttributes.push_back({0, 0, 0, 0x0A, 2, 4, true, false});
+    nosso::Maxwell3DEngine::VertexStream stream{};
+    stream.slot = 0;
+    stream.firstVertex = 0;
+    stream.stride = 4;
+    stream.data = {
+        0, 127, 255, 255,
+        255, 0, 127, 128,
+        64, 64, 64, 64
+    };
+    command.vertexStreams.push_back(stream);
+
+    std::vector<std::array<float, 4>> decoded;
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded.size() == 96,
+            "RGBA8 UNORM attributes decode for all emitted vertices");
+    require(decoded[0][0] == 0.0f &&
+            decoded[0][1] > 0.49f && decoded[0][1] < 0.50f &&
+            decoded[0][2] == 1.0f && decoded[0][3] == 1.0f,
+            "RGBA8 UNORM converts byte channels into normalized floats");
+    require(decoded[32][0] == 1.0f && decoded[32][1] == 0.0f,
+            "normalized integer conversion preserves per-vertex channel order");
+
+    command.vertexAttributes.clear();
+    command.vertexAttributes.push_back({0, 0, 0, 0x0F, 1, 4, true, false});
+    command.vertexStreams[0].stride = 4;
+    command.vertexStreams[0].data = {
+        0x00, 0x80, 0xFF, 0x7F,
+        0x00, 0xC0, 0x00, 0x40,
+        0x00, 0x00, 0xFF, 0xFF
+    };
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded),
+            "RG16 SNORM attributes decode");
+    require(decoded[0][0] == -1.0f && decoded[0][1] == 1.0f &&
+            decoded[32][0] < -0.49f && decoded[32][1] > 0.49f,
+            "signed normalized 16-bit values map to the minus-one through one range");
+
+    command.vertexAttributes[0].format = 0x0A;
+    command.vertexAttributes[0].numericalType = 7;
+    command.vertexAttributes[0].byteSize = 4;
+    require(!nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded.empty(),
+            "unsupported float-width and format combinations fail safely");
+}
+
 }
 int main() {
     testPushbufferToMaxwellDraw();
@@ -468,6 +517,7 @@ int main() {
     testScissorOffsetAndExtentFlowThroughMaxwellQueue();
     testPrimitiveAssembly();
     testMaxwellFloatVertexDecode();
+    testNormalizedIntegerVertexFormats();
     testDrawPacketForwardsColorNormalAndTexcoord();
     testDrawPacketBuildsPointLineAndTriangleLists();
     testDrawPacketRejectsMissingOrMalformedPosition();

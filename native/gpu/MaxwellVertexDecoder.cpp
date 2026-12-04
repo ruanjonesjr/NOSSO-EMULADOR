@@ -1,66 +1,185 @@
 #include "MaxwellVertexDecoder.hpp"
+
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+
 namespace nosso {
 namespace {
-uint32_t componentCount(uint32_t format) noexcept {
+
+struct FormatInfo {
+    uint8_t components;
+    uint8_t componentBytes;
+};
+
+FormatInfo formatInfo(uint32_t format) noexcept {
     switch (format) {
-        case 0x01: return 4; // R32G32B32A32
-        case 0x02: return 3; // R32G32B32
-        case 0x04: return 2; // R32G32
-        case 0x12: return 1; // R32
-        default: return 0;
+        case 0x01: return {4, 4}; // R32G32B32A32
+        case 0x02: return {3, 4}; // R32G32B32
+        case 0x03: return {4, 2}; // R16G16B16A16
+        case 0x04: return {2, 4}; // R32G32
+        case 0x05: return {3, 2}; // R16G16B16
+        case 0x0A: return {4, 1}; // R8G8B8A8
+        case 0x0F: return {2, 2}; // R16G16
+        case 0x12: return {1, 4}; // R32
+        case 0x13: return {3, 1}; // R8G8B8
+        case 0x18: return {2, 1}; // R8G8
+        case 0x1B: return {1, 2}; // R16
+        case 0x1D: return {1, 1}; // R8
+        case 0x32: return {2, 1}; // G8R8
+        case 0x34: return {1, 1}; // A8
+        default: return {};
     }
 }
+
 const Maxwell3DEngine::VertexStream* findStream(
         const Maxwell3DEngine::DrawCommand& command, uint32_t slot) noexcept {
     for (const auto& stream : command.vertexStreams)
         if (stream.slot == slot) return &stream;
     return nullptr;
 }
+
+uint32_t readUnsigned(const uint8_t* bytes, uint32_t width) noexcept {
+    uint32_t value = 0;
+    for (uint32_t i = 0; i < width; ++i)
+        value |= static_cast<uint32_t>(bytes[i]) << (i * 8U);
+    return value;
 }
+
+int32_t signExtend(uint32_t value, uint32_t bits) noexcept {
+    const uint32_t sign = 1U << (bits - 1U);
+    const uint32_t mask = (1U << bits) - 1U;
+    value &= mask;
+    return static_cast<int32_t>((value ^ sign) - sign);
+}
+
+bool decodeComponent(const uint8_t* bytes, uint32_t width,
+                     uint32_t numericalType, float& output) noexcept {
+    const uint32_t bits = width * 8U;
+    const uint32_t raw = readUnsigned(bytes, width);
+    if (numericalType == 7U) {
+        if (width != 4U) return false;
+        std::memcpy(&output, &raw, sizeof(output));
+        return std::isfinite(output);
+    }
+
+    if (numericalType == 1U) { // SNORM
+        const int32_t signedValue = signExtend(raw, bits);
+        const int32_t maximum = (1 << (bits - 1U)) - 1;
+        output = std::max(-1.0f, static_cast<float>(signedValue) /
+                                   static_cast<float>(maximum));
+        return true;
+    }
+    if (numericalType == 2U) { // UNORM
+        const uint32_t maximum = bits == 32U ? UINT32_MAX :
+            ((1U << bits) - 1U);
+        output = static_cast<float>(static_cast<double>(raw) /
+                                   static_cast<double>(maximum));
+        return true;
+    }
+    if (numericalType == 3U || numericalType == 6U) { // SINT / SSCALED
+        output = static_cast<float>(signExtend(raw, bits));
+        return true;
+    }
+    if (numericalType == 4U || numericalType == 5U) { // UINT / USCALED
+        output = static_cast<float>(raw);
+        return true;
+    }
+    return false;
+}
+
+} // namespace
+
 bool MaxwellVertexDecoder::decode(
         const Maxwell3DEngine::DrawCommand& command,
         std::vector<std::array<float, 4>>& output) noexcept {
     output.clear();
-    if (command.vertexAttributes.empty() || command.assembledIndices.empty()) return true;
-    if (command.assembledIndices.size() > std::numeric_limits<std::size_t>::max() / 32U)
+    if (command.vertexAttributes.empty() || command.assembledIndices.empty())
+        return true;
+    if (command.assembledIndices.size() >
+        std::numeric_limits<std::size_t>::max() / 32U)
         return false;
-    try { output.resize(command.assembledIndices.size() * 32U); }
-    catch (...) { output.clear(); return false; }
-    for (auto& value : output) value = {{0.0f, 0.0f, 0.0f, 1.0f}};
+
+    try {
+        output.resize(command.assembledIndices.size() * 32U);
+    } catch (...) {
+        output.clear();
+        return false;
+    }
+    for (auto& value : output)
+        value = {{0.0f, 0.0f, 0.0f, 1.0f}};
+
     for (const auto& attribute : command.vertexAttributes) {
         if (!attribute.active) continue;
-        const uint32_t components = componentCount(attribute.format);
-        // Maxwell numerical type 7 denotes 32-bit floating-point attributes.
-        if (attribute.numericalType != 7U || components == 0U ||
-            attribute.byteSize != components * sizeof(float) || attribute.index >= 32U) {
-            output.clear(); return false;
+        const FormatInfo format = formatInfo(attribute.format);
+        if (format.components == 0U || format.componentBytes == 0U ||
+            attribute.index >= 32U ||
+            attribute.byteSize != static_cast<uint32_t>(format.components) *
+                                  format.componentBytes) {
+            output.clear();
+            return false;
         }
+        if (attribute.numericalType == 7U && format.componentBytes != 4U) {
+            output.clear();
+            return false;
+        }
+        if (attribute.numericalType < 1U || attribute.numericalType > 7U) {
+            output.clear();
+            return false;
+        }
+
         const auto* stream = findStream(command, attribute.stream);
         if (!stream || stream->stride == 0U ||
-            static_cast<uint64_t>(attribute.offset) + attribute.byteSize > stream->stride) {
-            output.clear(); return false;
+            static_cast<uint64_t>(attribute.offset) + attribute.byteSize >
+                stream->stride) {
+            output.clear();
+            return false;
         }
-        for (std::size_t vertex = 0; vertex < command.assembledIndices.size(); ++vertex) {
+
+        for (std::size_t vertex = 0;
+             vertex < command.assembledIndices.size(); ++vertex) {
             const uint32_t index = command.assembledIndices[vertex];
-            if (index < stream->firstVertex) { output.clear(); return false; }
-            const uint64_t relative = static_cast<uint64_t>(index - stream->firstVertex);
-            if (relative > std::numeric_limits<uint64_t>::max() / stream->stride) {
-                output.clear(); return false;
+            if (index < stream->firstVertex) {
+                output.clear();
+                return false;
             }
-            const uint64_t offset = relative * stream->stride + attribute.offset;
+            const uint64_t relative =
+                static_cast<uint64_t>(index - stream->firstVertex);
+            if (relative > std::numeric_limits<uint64_t>::max() /
+                               stream->stride) {
+                output.clear();
+                return false;
+            }
+            const uint64_t offset =
+                relative * stream->stride + attribute.offset;
             if (offset > stream->data.size() ||
-                attribute.byteSize > stream->data.size() - static_cast<std::size_t>(offset)) {
-                output.clear(); return false;
+                attribute.byteSize >
+                    stream->data.size() - static_cast<std::size_t>(offset)) {
+                output.clear();
+                return false;
             }
-            auto& dst = output[vertex * 32U + attribute.index];
-            for (uint32_t c = 0; c < components; ++c)
-                std::memcpy(&dst[c], stream->data.data() + offset + c * sizeof(float), sizeof(float));
-            if (attribute.swapRedBlue) std::swap(dst[0], dst[2]);
+
+            auto& destination =
+                output[vertex * 32U + attribute.index];
+            const uint8_t* input =
+                stream->data.data() + static_cast<std::size_t>(offset);
+            for (uint32_t component = 0;
+                 component < format.components; ++component) {
+                if (!decodeComponent(input + component * format.componentBytes,
+                                     format.componentBytes,
+                                     attribute.numericalType,
+                                     destination[component])) {
+                    output.clear();
+                    return false;
+                }
+            }
+            if (attribute.swapRedBlue && format.components >= 3U)
+                std::swap(destination[0], destination[2]);
         }
     }
     return true;
 }
+
 } // namespace nosso
