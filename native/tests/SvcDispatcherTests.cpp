@@ -95,7 +95,8 @@ void testClearAndReinitialize() {
     }), "register before clear");
     dispatcher.clear();
     require(dispatcher.handlerCount() == 0, "clear removes all registered handlers");
-    require(dispatcher.dispatch(1, {}) == nosso::hle::SvcResult::NotImplemented,
+    nosso::hle::SvcContext context{};
+    require(dispatcher.dispatch(1, context) == nosso::hle::SvcResult::NotImplemented,
             "cleared dispatcher has no stale handler");
     require(dispatcher.registerHandler(1, [](nosso::hle::SvcContext&) {
         return nosso::hle::SvcResult::Handled;
