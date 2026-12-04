@@ -1,3 +1,4 @@
+#include "MaxwellVertexDecoder.hpp"
 #include "MaxwellGpu.hpp"
 #include "MaxwellDrawPacket.hpp"
 
