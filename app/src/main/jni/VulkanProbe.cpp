@@ -118,9 +118,42 @@ bool startGuestExecution() {
     return true;
 }
 
+const char* vkResultName(VkResult result) {
+    switch (result) {
+        case VK_SUCCESS: return "VK_SUCCESS";
+        case VK_NOT_READY: return "VK_NOT_READY";
+        case VK_TIMEOUT: return "VK_TIMEOUT";
+        case VK_ERROR_OUT_OF_HOST_MEMORY: return "VK_ERROR_OUT_OF_HOST_MEMORY";
+        case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
+        case VK_ERROR_INITIALIZATION_FAILED: return "VK_ERROR_INITIALIZATION_FAILED";
+        case VK_ERROR_DEVICE_LOST: return "VK_ERROR_DEVICE_LOST";
+        case VK_ERROR_MEMORY_MAP_FAILED: return "VK_ERROR_MEMORY_MAP_FAILED";
+        case VK_ERROR_LAYER_NOT_PRESENT: return "VK_ERROR_LAYER_NOT_PRESENT";
+        case VK_ERROR_EXTENSION_NOT_PRESENT: return "VK_ERROR_EXTENSION_NOT_PRESENT";
+        case VK_ERROR_FEATURE_NOT_PRESENT: return "VK_ERROR_FEATURE_NOT_PRESENT";
+        case VK_ERROR_INCOMPATIBLE_DRIVER: return "VK_ERROR_INCOMPATIBLE_DRIVER";
+        case VK_ERROR_FORMAT_NOT_SUPPORTED: return "VK_ERROR_FORMAT_NOT_SUPPORTED";
+        case VK_ERROR_SURFACE_LOST_KHR: return "VK_ERROR_SURFACE_LOST_KHR";
+        case VK_ERROR_NATIVE_WINDOW_IN_USE_KHR: return "VK_ERROR_NATIVE_WINDOW_IN_USE_KHR";
+        case VK_ERROR_OUT_OF_DATE_KHR: return "VK_ERROR_OUT_OF_DATE_KHR";
+        case VK_SUBOPTIMAL_KHR: return "VK_SUBOPTIMAL_KHR";
+        default: return "VK_RESULT_DESCONHECIDO";
+    }
+}
+
 std::string errorText(const char* operation, VkResult result) {
     std::ostringstream out;
-    out << operation << " falhou (VkResult " << static_cast<int>(result) << ")";
+    out << "FALHA_" << operation << ": " << vkResultName(result)
+        << " (" << static_cast<int>(result) << ")";
+    return out.str();
+}
+
+std::string extensionList(const std::vector<VkExtensionProperties>& extensions) {
+    std::ostringstream out;
+    for (std::size_t i = 0; i < extensions.size(); ++i) {
+        if (i) out << ", ";
+        out << extensions[i].extensionName;
+    }
     return out.str();
 }
 
@@ -303,27 +336,18 @@ bool createGraphicsPipeline(std::string& error) {
         pipelineInfo.layout = graphicsPipelineLayout;
         pipelineInfo.renderPass = renderPass;
         pipelineInfo.subpass = 0;
-        const VkCompareOp compareOps[] = {
-            VK_COMPARE_OP_NEVER, VK_COMPARE_OP_LESS, VK_COMPARE_OP_EQUAL,
-            VK_COMPARE_OP_LESS_OR_EQUAL, VK_COMPARE_OP_GREATER,
-            VK_COMPARE_OP_NOT_EQUAL, VK_COMPARE_OP_GREATER_OR_EQUAL,
-            VK_COMPARE_OP_ALWAYS
-        };
+        // O caminho de diagnóstico cria somente tres pipelines basicos.
+        // A matriz anterior criava 96 pipelines durante a inicializacao e
+        // pressionava desnecessariamente drivers moveis. Variantes de depth
+        // serao adicionadas quando o estado Maxwell completo estiver pronto.
+        depthStencil.depthTestEnable = VK_FALSE;
+        depthStencil.depthWriteEnable = VK_FALSE;
+        depthStencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
         for (std::size_t topology = 0; topology < 3 && result == VK_SUCCESS; ++topology) {
             assembly.topology = topologies[topology];
-            for (std::size_t test = 0; test < 2 && result == VK_SUCCESS; ++test) {
-                for (std::size_t write = 0; write < 2 && result == VK_SUCCESS; ++write) {
-                    for (std::size_t compare = 0; compare < 8 && result == VK_SUCCESS; ++compare) {
-                        depthStencil.depthTestEnable = test ? VK_TRUE : VK_FALSE;
-                        depthStencil.depthWriteEnable = write ? VK_TRUE : VK_FALSE;
-                        depthStencil.depthCompareOp = compareOps[compare];
-                        const std::size_t index = topology * 32U + test * 16U +
-                            write * 8U + compare;
-                        result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
-                            &pipelineInfo, nullptr, &graphicsPipelines[index]);
-                    }
-                }
-            }
+            const std::size_t index = topology * 32U;
+            result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+                &pipelineInfo, nullptr, &graphicsPipelines[index]);
         }
     }
 
@@ -686,11 +710,10 @@ std::string drawFrame() {
         const std::size_t topologyIndex =
             draw.primitive == nosso::Maxwell3DEngine::Primitive::Points ? 0U :
             draw.primitive == nosso::Maxwell3DEngine::Primitive::Lines ? 1U : 2U;
-        const std::size_t compareIndex = static_cast<std::size_t>(draw.depth.compare);
-        const std::size_t pipelineIndex = topologyIndex * 32U +
-            (draw.depth.testEnabled ? 16U : 0U) +
-            (draw.depth.writeEnabled ? 8U : 0U) + compareIndex;
-        if (compareIndex >= 8U || pipelineIndex >= graphicsPipelines.size() ||
+        // Nesta etapa, usa-se o pipeline basico da topologia. O teste de
+        // profundidade ainda nao e traduzido integralmente do estado Maxwell.
+        const std::size_t pipelineIndex = topologyIndex * 32U;
+        if (pipelineIndex >= graphicsPipelines.size() ||
             !graphicsPipelines[pipelineIndex])
             continue;
 
@@ -806,26 +829,49 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         if (!validCount) return;
         pendingDrawQueue.enqueue(command);
     });
+    if (javaSurface == nullptr) {
+        return env->NewStringUTF("FALHA_ANDROID_SURFACE: objeto Surface JNI nulo.");
+    }
     nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
     if (!nativeWindow) {
-        const std::string message = "ERRO: ANativeWindow_fromSurface retornou nulo.";
+        const std::string message = "FALHA_ANDROID_SURFACE: ANativeWindow_fromSurface retornou nulo.";
+        destroyBackend();
         return env->NewStringUTF(message.c_str());
+    }
+    const int windowWidth = ANativeWindow_getWidth(nativeWindow);
+    const int windowHeight = ANativeWindow_getHeight(nativeWindow);
+    if (windowWidth <= 0 || windowHeight <= 0) {
+        destroyBackend();
+        return env->NewStringUTF("FALHA_ANDROID_SURFACE: janela nativa ainda nao possui dimensoes validas.");
     }
 
     uint32_t extensionCount = 0;
     VkResult result = vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr);
     if (result != VK_SUCCESS || extensionCount == 0) {
-        const std::string message = errorText("Enumeracao de extensoes Vulkan", result);
+        const std::string message = result != VK_SUCCESS
+            ? errorText("ENUMERATE_INSTANCE_EXTENSIONS", result)
+            : "FALHA_EXTENSOES_INSTANCE: loader nao anunciou extensoes Vulkan.";
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
     std::vector<VkExtensionProperties> instanceExtensions(extensionCount);
     result = vkEnumerateInstanceExtensionProperties(
             nullptr, &extensionCount, instanceExtensions.data());
-    if (result != VK_SUCCESS ||
-        !hasExtension(instanceExtensions, VK_KHR_SURFACE_EXTENSION_NAME) ||
-        !hasExtension(instanceExtensions, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) {
-        const std::string message = "ERRO: extensoes Vulkan de Surface Android indisponiveis.";
+    if (result != VK_SUCCESS) {
+        const std::string message = errorText("ENUMERATE_INSTANCE_EXTENSIONS_DATA", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
+    const bool hasSurface = hasExtension(instanceExtensions, VK_KHR_SURFACE_EXTENSION_NAME);
+    const bool hasAndroidSurface =
+        hasExtension(instanceExtensions, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
+    if (!hasSurface || !hasAndroidSurface) {
+        std::ostringstream diagnostic;
+        diagnostic << "FALHA_EXTENSOES_INSTANCE: faltam";
+        if (!hasSurface) diagnostic << " VK_KHR_surface";
+        if (!hasAndroidSurface) diagnostic << " VK_KHR_android_surface";
+        diagnostic << "\nDisponiveis: " << extensionList(instanceExtensions);
+        const std::string message = diagnostic.str();
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
@@ -845,7 +891,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     instanceInfo.ppEnabledExtensionNames = enabledExtensions;
     result = vkCreateInstance(&instanceInfo, nullptr, &instance);
     if (result != VK_SUCCESS) {
-        const std::string message = errorText("vkCreateInstance", result);
+        const std::string message = errorText("VK_CREATE_INSTANCE", result);
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
@@ -855,7 +901,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     surfaceInfo.window = nativeWindow;
     result = vkCreateAndroidSurfaceKHR(instance, &surfaceInfo, nullptr, &surface);
     if (result != VK_SUCCESS) {
-        const std::string message = errorText("vkCreateAndroidSurfaceKHR", result);
+        const std::string message = errorText("VK_CREATE_ANDROID_SURFACE", result);
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
@@ -947,7 +993,8 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         }
     }
     if (!hasExtension(devExtensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
-        const std::string message = "ERRO: VK_KHR_swapchain indisponivel nesta GPU.";
+        const std::string message = "FALHA_EXTENSAO_DEVICE: VK_KHR_swapchain indisponivel. Disponiveis: " +
+            extensionList(devExtensions);
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
@@ -965,7 +1012,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     deviceInfo.ppEnabledExtensionNames = &swapchainExtension;
     result = vkCreateDevice(physicalDevice, &deviceInfo, nullptr, &device);
     if (result != VK_SUCCESS) {
-        const std::string message = errorText("vkCreateDevice", result);
+        const std::string message = errorText("VK_CREATE_DEVICE", result);
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
@@ -1184,10 +1231,13 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     out << "\nFila graphics+present: " << queueFamily << "\n";
     out << "Recursos: geometryShader=" << (supportedFeatures.geometryShader ? "sim" : "nao")
         << ", tessellationShader=" << (supportedFeatures.tessellationShader ? "sim" : "nao") << "\n";
-    out << "Extensoes: swapchain=sim, descriptorIndexing="
+    out << "Extensoes de instancia: " << extensionList(instanceExtensions) << "\n";
+    out << "Extensoes de dispositivo: " << extensionList(devExtensions) << "\n";
+    out << "Extensoes opcionais: descriptorIndexing="
         << (hasExtension(devExtensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) ? "sim" : "nao")
         << ", timelineSemaphore="
         << (hasExtension(devExtensions, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME) ? "sim" : "nao") << "\n";
+    out << "Pipelines criados no teste: 3 (sobrecarga de inicializacao reduzida)\n";
     out << "Surface: " << swapchainExtent.width << "x" << swapchainExtent.height << "\n";
     out << "Swapchain: " << imageCount << " imagens\n";
     out << "Present mode: FIFO (V-Sync)\n";
