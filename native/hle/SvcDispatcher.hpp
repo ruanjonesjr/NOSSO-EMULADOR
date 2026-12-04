@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <unordered_map>
 
 namespace nosso::hle {
@@ -32,10 +33,14 @@ public:
     bool registerHandler(uint32_t svcId, Handler handler);
     bool unregisterHandler(uint32_t svcId);
     SvcResult dispatch(uint32_t svcId, SvcContext& context) const;
-    size_t handlerCount() const noexcept;
-    void clear() noexcept;
+    // Decode and dispatch an AArch64 SVC instruction (0xD4000001 | imm16 << 5).
+    // Non-SVC instructions are rejected without invoking a handler.
+    SvcResult dispatchInstruction(uint32_t instruction, SvcContext& context) const;
+    size_t handlerCount() const;
+    void clear();
 
 private:
+    mutable std::mutex mutex_;
     std::unordered_map<uint32_t, Handler> handlers_;
 };
 
