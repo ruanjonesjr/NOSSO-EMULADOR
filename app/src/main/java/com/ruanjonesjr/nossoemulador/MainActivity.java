@@ -50,6 +50,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private LinearLayout libraryEntries;
     private ProgressBar progress;
     private volatile boolean nativeReady;
+    private volatile Surface renderSurface;
+    private volatile boolean nativeStartInProgress;
     private final ExecutorService nativeExecutor = Executors.newSingleThreadExecutor(r ->
             new Thread(r, "NativeEmulator"));
 
@@ -208,20 +210,42 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
         LinearLayout gpuActions = new LinearLayout(this);
         gpuActions.setOrientation(LinearLayout.HORIZONTAL);
-        Button gpuTest = actionButton("Testar GPU Vulkan", false, () -> {
-            status.setText("Executando diagnóstico Vulkan…");
+        Button gpuTest = actionButton("Iniciar / testar GPU Vulkan", false, () -> {
+            if (nativeStartInProgress) {
+                status.setText("Inicialização Vulkan já está em andamento…");
+                return;
+            }
+            status.setText("Preparando diagnóstico Vulkan…");
             nativeExecutor.execute(() -> {
                 String result;
                 try {
-                    result = nativeReady ? nativeGpuSelfTest()
-                            : "Diagnóstico indisponível: a superfície Vulkan ainda não foi inicializada.";
+                    Surface target = renderSurface;
+                    if (target == null || !target.isValid()) {
+                        result = "Vulkan aguardando: a superfície Android ainda não está disponível.";
+                    } else if (nativeReady) {
+                        result = nativeGpuSelfTest();
+                    } else {
+                        nativeStartInProgress = true;
+                        result = nativeStart(target);
+                        nativeReady = result != null &&
+                                result.startsWith("VULKAN_ANDROID_INICIALIZADO");
+                        if (nativeReady) {
+                            result = result + "\n" + nativeRender() +
+                                    "\n" + nativeGpuSelfTest();
+                        }
+                    }
                 } catch (Throwable error) {
-                    result = "Falha no diagnóstico Vulkan: " + error.getMessage();
+                    nativeReady = false;
+                    result = "Falha Java/JNI ao iniciar Vulkan: " + error;
+                } finally {
+                    nativeStartInProgress = false;
                 }
                 final String diagnostic = result;
                 runOnUiThread(() -> {
                     gpuStatus.setText(diagnostic);
-                    status.setText("Diagnóstico GPU concluído");
+                    status.setText(nativeReady
+                            ? "Vulkan inicializado; diagnóstico concluído"
+                            : "Vulkan não inicializado; menu mantido aberto");
                 });
             });
         });
@@ -300,7 +324,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         LinearLayout.LayoutParams cpuParams = new LinearLayout.LayoutParams(-1, -2);
         cpuParams.topMargin = dp(7);
         bottom.addView(cpuStatus, cpuParams);
-        gpuStatus = text("Vulkan: inicializando…", 13, Color.WHITE, false);
+        gpuStatus = text("Vulkan: aguardando inicialização pelo botão de teste", 13, Color.WHITE, false);
         LinearLayout.LayoutParams gpuParams = new LinearLayout.LayoutParams(-1, -2);
         gpuParams.topMargin = dp(7);
         bottom.addView(gpuStatus, gpuParams);
@@ -488,43 +512,28 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override public void surfaceCreated(SurfaceHolder holder) {
-        nativeExecutor.execute(() -> {
-            String result;
-            try {
-                result = nativeStart(holder.getSurface());
-                nativeReady = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
-                if (nativeReady) result = result + "\n" + nativeRender() + "\n" + nativeGpuSelfTest();
-            } catch (Throwable error) {
-                result = "Falha ao iniciar Vulkan: " + error;
-                nativeReady = false;
-            }
-            final String message = result;
-            runOnUiThread(() -> {
-                gpuStatus.setText(message);
-                status.setText(nativeReady ? "Núcleo: pronto para testes de executável" : "Núcleo: Vulkan indisponível");
-            });
+        renderSurface = holder.getSurface();
+        nativeReady = false;
+        runOnUiThread(() -> {
+            gpuStatus.setText("Superfície Android pronta. Vulkan será iniciado somente quando solicitado.");
+            status.setText("Núcleo: menu aberto; Vulkan aguardando comando");
         });
     }
 
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (!nativeReady) return;
-        nativeReady = false;
-        nativeExecutor.execute(() -> {
-            String result = nativeStart(holder.getSurface());
-            final boolean ready = result.startsWith("VULKAN_ANDROID_INICIALIZADO");
-            runOnUiThread(() -> {
-                nativeReady = ready;
-                gpuStatus.setText(result);
-            });
-        });
+        // A mudança de tamanho não recria o dispositivo Vulkan.
+        // A superfície atual será usada na próxima inicialização solicitada.
+        renderSurface = holder.getSurface();
     }
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        renderSurface = null;
         nativeReady = false;
         nativeExecutor.execute(MainActivity::nativeStop);
     }
 
     @Override protected void onDestroy() {
+        renderSurface = null;
         nativeReady = false;
         nativeExecutor.execute(MainActivity::nativeStop);
         nativeExecutor.shutdown();
