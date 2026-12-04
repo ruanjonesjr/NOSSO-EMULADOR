@@ -537,9 +537,9 @@ void testPackedRgbaVertexFormats() {
     command.vertexAttributes[0] = {0, 0, 0, 0x33, 4, 4, true, false};
     require(nosso::MaxwellVertexDecoder::decode(command, decoded),
             "four-channel unsigned packed format also decodes");
-    require(decoded[1][0] == 255.0f &&
-            decoded[1][1] == 128.0f &&
-            decoded[1][3] == 32.0f,
+    require(decoded[32][0] == 255.0f &&
+            decoded[32][1] == 128.0f &&
+            decoded[32][3] == 32.0f,
             "packed unsigned integer channels preserve raw values and order");
 
     command.vertexAttributes[0] = {0, 0, 0, 0x2F, 7, 4, true, false};
