@@ -776,8 +776,12 @@ std::string drawFrame() {
     const VkResult presentIdle = vkQueueWaitIdle(graphicsQueue);
     if (presentIdle != VK_SUCCESS)
         return errorText("vkQueueWaitIdle(present)", presentIdle);
-    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
-        return "FRAME_PRESENTADO_COM_AVISO: swapchain precisa ser recriado.";
+    if (result == VK_ERROR_OUT_OF_DATE_KHR)
+        return "SWAPCHAIN_OUT_OF_DATE: apresentacao exige nova swapchain.";
+    if (result == VK_SUBOPTIMAL_KHR)
+        return vertices.empty()
+            ? "FRAME_SUBOPTIMAL: frame apresentado; dimensoes da swapchain precisam ser atualizadas."
+            : "FRAME_SUBOPTIMAL: geometria apresentada; dimensoes da swapchain precisam ser atualizadas.";
     if (result != VK_SUCCESS) return errorText("vkQueuePresentKHR", result);
     return vertices.empty()
         ? "FRAME_OK: Vulkan apresentou frame; aguardando geometria Maxwell."
@@ -1004,13 +1008,34 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     swapchainFormat = chosen.format;
 
     swapchainExtent = caps.currentExtent;
-    if (swapchainExtent.width == UINT32_MAX) {
-        const int width = std::max(ANativeWindow_getWidth(nativeWindow), 1);
-        const int height = std::max(ANativeWindow_getHeight(nativeWindow), 1);
+    if (swapchainExtent.width == UINT32_MAX ||
+        swapchainExtent.height == UINT32_MAX) {
+        const int width = ANativeWindow_getWidth(nativeWindow);
+        const int height = ANativeWindow_getHeight(nativeWindow);
+        if (width <= 0 || height <= 0) {
+            const std::string message = "ERRO: Surface Android sem dimensoes validas.";
+            destroyBackend();
+            return env->NewStringUTF(message.c_str());
+        }
         swapchainExtent.width = std::clamp(static_cast<uint32_t>(width),
                 caps.minImageExtent.width, caps.maxImageExtent.width);
         swapchainExtent.height = std::clamp(static_cast<uint32_t>(height),
                 caps.minImageExtent.height, caps.maxImageExtent.height);
+    }
+    if (swapchainExtent.width == 0 || swapchainExtent.height == 0 ||
+        swapchainExtent.width < caps.minImageExtent.width ||
+        swapchainExtent.height < caps.minImageExtent.height ||
+        swapchainExtent.width > caps.maxImageExtent.width ||
+        swapchainExtent.height > caps.maxImageExtent.height) {
+        const std::string message = "ERRO: extent da Surface fora dos limites suportados pelo driver.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
+    if (caps.minImageCount == 0 ||
+        (caps.maxImageCount != 0 && caps.maxImageCount < caps.minImageCount)) {
+        const std::string message = "ERRO: limites de quantidade de imagens da swapchain invalidos.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
     }
 
     uint32_t desiredImages = caps.minImageCount + 1;
@@ -1086,10 +1111,11 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     const std::string firstFrame = drawFrame();
-    if (firstFrame.rfind("FRAME_OK:", 0) != 0) {
+    if (firstFrame.rfind("FRAME_OK:", 0) != 0 &&
+        firstFrame.rfind("FRAME_SUBOPTIMAL:", 0) != 0) {
         const std::string message =
             "VULKAN_FRAME_ERRO: instancia, device e swapchain foram criados, "
-            "mas o primeiro frame nao foi apresentado.\n" + firstFrame;
+            "mas o primeiro frame nao foi apresentado corretamente.\n" + firstFrame;
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
