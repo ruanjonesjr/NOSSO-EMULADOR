@@ -770,6 +770,12 @@ std::string drawFrame() {
     present.pSwapchains = &swapchain;
     present.pImageIndices = &imageIndex;
     result = vkQueuePresentKHR(graphicsQueue, &present);
+    // Este backend de diagnóstico mantém apenas um frame em voo. A fence
+    // confirma a submissão, mas não garante que a apresentação já consumiu
+    // renderFinished; aguardar a fila evita reutilizar o semáforo cedo demais.
+    const VkResult presentIdle = vkQueueWaitIdle(graphicsQueue);
+    if (presentIdle != VK_SUCCESS)
+        return errorText("vkQueueWaitIdle(present)", presentIdle);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
         return "FRAME_PRESENTADO_COM_AVISO: swapchain precisa ser recriado.";
     if (result != VK_SUCCESS) return errorText("vkQueuePresentKHR", result);
@@ -948,26 +954,44 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     uint32_t formatCount = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, nullptr);
-    if (!formatCount) {
-        const std::string message = "ERRO: Surface sem formatos Vulkan.";
+    result = vkGetPhysicalDeviceSurfaceFormatsKHR(
+            physicalDevice, surface, &formatCount, nullptr);
+    if (result != VK_SUCCESS || formatCount == 0) {
+        const std::string message = result != VK_SUCCESS
+            ? errorText("vkGetPhysicalDeviceSurfaceFormatsKHR(count)", result)
+            : "ERRO: Surface sem formatos Vulkan.";
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
     std::vector<VkSurfaceFormatKHR> formats(formatCount);
-    vkGetPhysicalDeviceSurfaceFormatsKHR(
+    result = vkGetPhysicalDeviceSurfaceFormatsKHR(
             physicalDevice, surface, &formatCount, formats.data());
+    if (result != VK_SUCCESS || formatCount == 0) {
+        const std::string message = errorText("vkGetPhysicalDeviceSurfaceFormatsKHR(data)", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
+    formats.resize(formatCount);
 
     uint32_t modeCount = 0;
-    vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &modeCount, nullptr);
-    if (!modeCount) {
-        const std::string message = "ERRO: Surface sem modos de apresentacao.";
+    result = vkGetPhysicalDeviceSurfacePresentModesKHR(
+            physicalDevice, surface, &modeCount, nullptr);
+    if (result != VK_SUCCESS || modeCount == 0) {
+        const std::string message = result != VK_SUCCESS
+            ? errorText("vkGetPhysicalDeviceSurfacePresentModesKHR(count)", result)
+            : "ERRO: Surface sem modos de apresentacao.";
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
     std::vector<VkPresentModeKHR> modes(modeCount);
-    vkGetPhysicalDeviceSurfacePresentModesKHR(
+    result = vkGetPhysicalDeviceSurfacePresentModesKHR(
             physicalDevice, surface, &modeCount, modes.data());
+    if (result != VK_SUCCESS || modeCount == 0) {
+        const std::string message = errorText("vkGetPhysicalDeviceSurfacePresentModesKHR(data)", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
+    modes.resize(modeCount);
 
     VkSurfaceFormatKHR chosen = formats[0];
     for (const auto& format : formats) {
@@ -1062,6 +1086,13 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     const std::string firstFrame = drawFrame();
+    if (firstFrame.rfind("FRAME_OK:", 0) != 0) {
+        const std::string message =
+            "VULKAN_FRAME_ERRO: instancia, device e swapchain foram criados, "
+            "mas o primeiro frame nao foi apresentado.\n" + firstFrame;
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
     std::ostringstream out;
     out << "VULKAN_ANDROID_INICIALIZADO\n";
     out << "GPU: " << gpuName << "\n";
@@ -1219,6 +1250,14 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeGpuSelfTest(JNIEnv* env, j
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeRender(JNIEnv* env, jclass) {
     const std::string message = drawFrame();
+    if (message.rfind("FRAME_OK:", 0) != 0) {
+        // O backend de diagnóstico não tenta reutilizar uma swapchain inválida.
+        // Encerra os recursos em estado conhecido; a próxima inicialização
+        // cria uma surface e uma swapchain novas a partir da Surface Android.
+        destroyBackend();
+        const std::string failure = "VULKAN_FRAME_ERRO: backend encerrado apos falha de frame.\n" + message;
+        return env->NewStringUTF(failure.c_str());
+    }
     return env->NewStringUTF(message.c_str());
 }
 
