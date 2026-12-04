@@ -549,6 +549,43 @@ void testPackedRgbaVertexFormats() {
 }
 
  
+void testHalfFloatVertexFormats() {
+    nosso::Maxwell3DEngine::DrawCommand command{};
+    command.assembledIndices = {0, 1, 2};
+    command.vertexAttributes.push_back({0, 0, 0, 0x03, 7, 8, true, false});
+    nosso::Maxwell3DEngine::VertexStream stream{};
+    stream.slot = 0;
+    stream.firstVertex = 0;
+    stream.stride = 8;
+    // IEEE-754 binary16: 1.0, -2.0, 0.5, 4.0.
+    const uint16_t values[4] = {0x3C00U, 0xC000U, 0x3800U, 0x4400U};
+    for (int vertex = 0; vertex < 3; ++vertex) {
+        for (uint16_t value : values) {
+            stream.data.push_back(static_cast<uint8_t>(value));
+            stream.data.push_back(static_cast<uint8_t>(value >> 8U));
+        }
+    }
+    command.vertexStreams.push_back(stream);
+    std::vector<std::array<float, 4>> decoded;
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded),
+            "RGBA16 binary16 vertex attributes decode");
+    require(decoded[0][0] == 1.0f && decoded[0][1] == -2.0f &&
+            decoded[0][2] == 0.5f && decoded[0][3] == 4.0f,
+            "half-float sign, exponent and mantissa are expanded correctly");
+
+    // A subnormal remains representable; an all-ones exponent is rejected.
+    command.vertexStreams[0].data[0] = 0x01U;
+    command.vertexStreams[0].data[1] = 0x00U;
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded[0][0] > 0.0f && decoded[0][0] < 0.000001f,
+            "binary16 subnormal values are preserved");
+    command.vertexStreams[0].data[0] = 0x00U;
+    command.vertexStreams[0].data[1] = 0x7CU;
+    require(!nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded.empty(),
+            "binary16 infinity and NaN values are rejected");
+}
+
 void testPackedB10G11R11UnsignedFloatVertexFormat() {
     nosso::Maxwell3DEngine::DrawCommand command{};
     command.assembledIndices = {0, 1, 2};
@@ -627,6 +664,7 @@ int main() {
     testMaxwellFloatVertexDecode();
     testNormalizedIntegerVertexFormats();
     testPackedRgbaVertexFormats();
+    testHalfFloatVertexFormats();
     testPackedB10G11R11UnsignedFloatVertexFormat();
     testPackedA2B10G10R10VertexFormat();
     testDrawPacketForwardsColorNormalAndTexcoord();

@@ -86,11 +86,25 @@ bool decodeUnsignedFloat(uint32_t raw, uint32_t mantissaBits,
     return std::isfinite(output);
 }
 
+bool decodeHalfFloat(uint16_t raw, float& output) noexcept {
+    const bool negative = (raw & 0x8000U) != 0U;
+    const uint32_t exponent = (raw >> 10U) & 0x1FU;
+    const uint32_t mantissa = raw & 0x03FFU;
+    if (exponent == 0x1FU) return false; // Reject NaN and infinity.
+    float value = exponent == 0U
+        ? std::ldexp(static_cast<float>(mantissa), -24)
+        : std::ldexp(1.0f + static_cast<float>(mantissa) / 1024.0f,
+                     static_cast<int>(exponent) - 15);
+    output = negative ? -value : value;
+    return std::isfinite(output);
+}
+
 bool decodeComponent(const uint8_t* bytes, uint32_t width,
                      uint32_t numericalType, float& output) noexcept {
     const uint32_t bits = width * 8U;
     const uint32_t raw = readUnsigned(bytes, width);
     if (numericalType == 7U) {
+        if (width == 2U) return decodeHalfFloat(static_cast<uint16_t>(raw), output);
         if (width != 4U) return false;
         std::memcpy(&output, &raw, sizeof(output));
         return std::isfinite(output);
@@ -156,7 +170,8 @@ bool MaxwellVertexDecoder::decode(
             return false;
         }
         if (attribute.numericalType == 7U &&
-            (!packed111110 && (packed1010102 || format.componentBytes != 4U))) {
+            (!packed111110 && (packed1010102 ||
+             (format.componentBytes != 2U && format.componentBytes != 4U)))) {
             output.clear();
             return false;
         }
