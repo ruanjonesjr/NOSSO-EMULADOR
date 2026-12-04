@@ -873,8 +873,9 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.data());
         for (uint32_t i = 0; i < familyCount; ++i) {
             VkBool32 canPresent = VK_FALSE;
-            vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, surface, &canPresent);
-            if (families[i].queueCount &&
+            const VkResult presentResult =
+                vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, surface, &canPresent);
+            if (presentResult == VK_SUCCESS && families[i].queueCount &&
                 (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && canPresent) {
                 physicalDevice = candidate;
                 queueFamily = i;
@@ -893,12 +894,26 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physicalDevice, &properties);
     gpuName = properties.deviceName;
+    VkPhysicalDeviceFeatures supportedFeatures{};
+    vkGetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
 
     uint32_t devExtCount = 0;
-    vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &devExtCount, nullptr);
+    result = vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &devExtCount, nullptr);
+    if (result != VK_SUCCESS) {
+        const std::string message = errorText("vkEnumerateDeviceExtensionProperties(count)", result);
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
     std::vector<VkExtensionProperties> devExtensions(devExtCount);
-    vkEnumerateDeviceExtensionProperties(
-            physicalDevice, nullptr, &devExtCount, devExtensions.data());
+    if (devExtCount != 0) {
+        result = vkEnumerateDeviceExtensionProperties(
+                physicalDevice, nullptr, &devExtCount, devExtensions.data());
+        if (result != VK_SUCCESS) {
+            const std::string message = errorText("vkEnumerateDeviceExtensionProperties(data)", result);
+            destroyBackend();
+            return env->NewStringUTF(message.c_str());
+        }
+    }
     if (!hasExtension(devExtensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
         const std::string message = "ERRO: VK_KHR_swapchain indisponivel nesta GPU.";
         destroyBackend();
@@ -977,9 +992,13 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     uint32_t desiredImages = caps.minImageCount + 1;
     if (caps.maxImageCount && desiredImages > caps.maxImageCount)
         desiredImages = caps.maxImageCount;
-    VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
-    for (VkPresentModeKHR mode : modes)
-        if (mode == VK_PRESENT_MODE_MAILBOX_KHR) presentMode = mode;
+    // Keep Android presentation predictable and V-Sync paced.
+    const VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    if (std::find(modes.begin(), modes.end(), presentMode) == modes.end()) {
+        const std::string message = "ERRO: VK_PRESENT_MODE_FIFO_KHR nao foi anunciado pela Surface.";
+        destroyBackend();
+        return env->NewStringUTF(message.c_str());
+    }
 
     const std::array<VkCompositeAlphaFlagBitsKHR, 4> alphaModes = {
         VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
@@ -1046,10 +1065,31 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     std::ostringstream out;
     out << "VULKAN_ANDROID_INICIALIZADO\n";
     out << "GPU: " << gpuName << "\n";
+    out << "Vulkan API do driver: " << VK_VERSION_MAJOR(properties.apiVersion) << "."
+        << VK_VERSION_MINOR(properties.apiVersion) << "." << VK_VERSION_PATCH(properties.apiVersion) << "\n";
+    out << "Driver version: " << properties.driverVersion
+        << " | vendorID: 0x" << std::hex << properties.vendorID
+        << " | deviceID: 0x" << properties.deviceID << std::dec << "\n";
+    out << "Tipo de GPU: ";
+    switch (properties.deviceType) {
+        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: out << "integrada"; break;
+        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: out << "dedicada"; break;
+        case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: out << "virtual"; break;
+        case VK_PHYSICAL_DEVICE_TYPE_CPU: out << "CPU/software"; break;
+        default: out << "outro/desconhecido"; break;
+    }
+    out << "\nFila graphics+present: " << queueFamily << "\n";
+    out << "Recursos: geometryShader=" << (supportedFeatures.geometryShader ? "sim" : "nao")
+        << ", tessellationShader=" << (supportedFeatures.tessellationShader ? "sim" : "nao") << "\n";
+    out << "Extensoes: swapchain=sim, descriptorIndexing="
+        << (hasExtension(devExtensions, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) ? "sim" : "nao")
+        << ", timelineSemaphore="
+        << (hasExtension(devExtensions, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME) ? "sim" : "nao") << "\n";
     out << "Surface: " << swapchainExtent.width << "x" << swapchainExtent.height << "\n";
     out << "Swapchain: " << imageCount << " imagens\n";
-    out << "Present mode: "
-        << (presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "FIFO") << "\n";
+    out << "Present mode: FIFO (V-Sync)\n";
+    out << "Render pass: color CLEAR/STORE; depth CLEAR/DONT_CARE\n";
+    out << "Teste: inicializacao e primeiro frame Vulkan; nao e teste de jogo Switch.\n";
     out << firstFrame;
     const std::string message = out.str();
     return env->NewStringUTF(message.c_str());
