@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
+#include <android/log.h>
 #include <vulkan/vulkan.h>
 #include "generated/maxwell_probe_vert.h"
 #include "generated/maxwell_probe_frag.h"
@@ -146,6 +147,10 @@ std::string errorText(const char* operation, VkResult result) {
     out << "FALHA_" << operation << ": " << vkResultName(result)
         << " (" << static_cast<int>(result) << ")";
     return out.str();
+}
+
+void vulkanLog(const char* stage, const char* detail = "") {
+    __android_log_print(ANDROID_LOG_INFO, "NOSSO-VULKAN", "%s %s", stage, detail);
 }
 
 std::string extensionList(const std::vector<VkExtensionProperties>& extensions) {
@@ -832,6 +837,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     if (javaSurface == nullptr) {
         return env->NewStringUTF("FALHA_ANDROID_SURFACE: objeto Surface JNI nulo.");
     }
+    vulkanLog("START", "convertendo Surface Java para ANativeWindow");
     nativeWindow = ANativeWindow_fromSurface(env, javaSurface);
     if (!nativeWindow) {
         const std::string message = "FALHA_ANDROID_SURFACE: ANativeWindow_fromSurface retornou nulo.";
@@ -846,6 +852,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     uint32_t extensionCount = 0;
+    vulkanLog("INSTANCE_EXTENSIONS", "consultando extensoes do loader");
     VkResult result = vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr);
     if (result != VK_SUCCESS || extensionCount == 0) {
         const std::string message = result != VK_SUCCESS
@@ -889,6 +896,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     instanceInfo.pApplicationInfo = &appInfo;
     instanceInfo.enabledExtensionCount = 2;
     instanceInfo.ppEnabledExtensionNames = enabledExtensions;
+    vulkanLog("CREATE_INSTANCE", "criando VkInstance com extensoes verificadas");
     result = vkCreateInstance(&instanceInfo, nullptr, &instance);
     if (result != VK_SUCCESS) {
         const std::string message = errorText("VK_CREATE_INSTANCE", result);
@@ -899,6 +907,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     VkAndroidSurfaceCreateInfoKHR surfaceInfo{
         VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
     surfaceInfo.window = nativeWindow;
+    vulkanLog("CREATE_ANDROID_SURFACE", "criando VkSurfaceKHR");
     result = vkCreateAndroidSurfaceKHR(instance, &surfaceInfo, nullptr, &surface);
     if (result != VK_SUCCESS) {
         const std::string message = errorText("VK_CREATE_ANDROID_SURFACE", result);
@@ -907,6 +916,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     uint32_t physicalCount = 0;
+    vulkanLog("PHYSICAL_DEVICES", "enumerando GPUs Vulkan");
     result = vkEnumeratePhysicalDevices(instance, &physicalCount, nullptr);
     if (result != VK_SUCCESS || physicalCount == 0) {
         const std::string message = "ERRO: nenhuma GPU Vulkan fisica encontrada.";
@@ -1010,6 +1020,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     deviceInfo.pQueueCreateInfos = &queueInfo;
     deviceInfo.enabledExtensionCount = 1;
     deviceInfo.ppEnabledExtensionNames = &swapchainExtension;
+    vulkanLog("CREATE_DEVICE", gpuName.c_str());
     result = vkCreateDevice(physicalDevice, &deviceInfo, nullptr, &device);
     if (result != VK_SUCCESS) {
         const std::string message = errorText("VK_CREATE_DEVICE", result);
@@ -1197,12 +1208,14 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         return env->NewStringUTF(message.c_str());
     }
 
+    vulkanLog("FRAME_RESOURCES", "criando swapchain, render pass, buffers e pipelines");
     std::string frameError;
     if (!createFrameResources(frameError)) {
         destroyBackend();
         return env->NewStringUTF(frameError.c_str());
     }
 
+    vulkanLog("FIRST_FRAME", "submetendo primeiro frame de teste");
     const std::string firstFrame = drawFrame();
     if (firstFrame.rfind("FRAME_OK:", 0) != 0 &&
         firstFrame.rfind("FRAME_SUBOPTIMAL:", 0) != 0) {
