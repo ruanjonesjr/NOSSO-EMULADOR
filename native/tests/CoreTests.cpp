@@ -185,6 +185,47 @@ void testMemoryPermissions() {
     require(!memory.fetch32(0x2000, fetched), "reject fetch outside mapped bytes");
 }
 
+void testIndirectBranchAndReturn() {
+    nosso::GuestMemory memory;
+    require(memory.map(0x13000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map indirect-call site");
+    require(memory.map(0x14000, nosso::GuestMemory::PageSize,
+                       nosso::MemoryPermission::ReadWrite), "map indirect-call target");
+    const std::array<uint32_t, 3> caller{{
+        0xD63F0040U, // BLR X2
+        0xD28000E1U, // MOVZ X1, #7
+        0xD503201FU  // NOP
+    }};
+    const std::array<uint32_t, 2> callee{{
+        0xD2800540U, // MOVZ X0, #42
+        0xD65F03C0U  // RET X30
+    }};
+    require(memory.write(0x13000, caller.data(), sizeof(caller)), "write indirect caller");
+    require(memory.write(0x14000, callee.data(), sizeof(callee)), "write indirect callee");
+    require(memory.protect(0x13000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect caller code");
+    require(memory.protect(0x14000, nosso::GuestMemory::PageSize,
+                           nosso::MemoryPermission::ReadExecute), "protect callee code");
+
+    nosso::Aarch64Cpu cpu;
+    cpu.reset(0x13000);
+    cpu.x[2] = 0x14000;
+    const auto run = cpu.run(memory, 5);
+    require(run.reason == nosso::CpuStopReason::BudgetExhausted,
+            "BLR enters callee and RET returns to caller");
+    require(cpu.x[0] == 42U && cpu.x[1] == 7U,
+            "callee result and caller continuation are preserved");
+    require(cpu.x[30] == 0x13004U, "BLR writes the return address to X30");
+    require(cpu.pc == 0x1300CU, "return resumes after indirect call");
+
+    const uint32_t badTarget = 0x14002U;
+    cpu.reset(0x13000);
+    cpu.x[2] = badTarget;
+    const auto bad = cpu.run(memory, 1);
+    require(bad.reason == nosso::CpuStopReason::InvalidInstruction,
+            "reject misaligned indirect branch target");
+}
+
 void testIntegerExecution() {
     nosso::GuestMemory memory;
     require(memory.map(0x1000, nosso::GuestMemory::PageSize,
@@ -517,6 +558,7 @@ int main() {
     testGuestMemoryBudgetAndAtomicMapping();
     testSupervisorCallHleDispatchAndResume();
     testSupervisorCallFallbackRemainsVisible();
+    testIndirectBranchAndReturn();
     testIntegerExecution();
     testLongMultiplyAccumulate();
     testBitfieldAndMultiplyDivide();

@@ -177,6 +177,23 @@ bool Aarch64Cpu::execute(uint32_t ins, GuestMemory& memory, CpuRunResult& result
         return false;
     }
 
+    // BR / BLR / RET: indirect control flow used by AArch64 call stubs,
+    // function pointers, virtual dispatch and ordinary function returns.
+    if ((ins & 0xFFFFFC1FU) == 0xD61F0000U ||
+        (ins & 0xFFFFFC1FU) == 0xD63F0000U ||
+        (ins & 0xFFFFFC1FU) == 0xD65F0000U) {
+        const uint8_t rn = static_cast<uint8_t>((ins >> 5U) & 31U);
+        const uint64_t target = rn == 31U ? 0U : x[rn];
+        if ((target & 3U) != 0U) {
+            result.reason = CpuStopReason::InvalidInstruction;
+            result.exceptionCode = ins;
+            return false;
+        }
+        if ((ins & 0xFFFFFC1FU) == 0xD63F0000U) x[30] = pc;
+        pc = target;
+        return true;
+    }
+
     // B / BL immediate
     if ((ins & 0x7C000000U) == 0x14000000U) {
         const bool link = (ins & 0x80000000U) != 0;
