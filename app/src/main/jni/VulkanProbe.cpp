@@ -37,6 +37,7 @@ VkSurfaceKHR surface = VK_NULL_HANDLE;
 VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
 VkDevice device = VK_NULL_HANDLE;
 VkQueue graphicsQueue = VK_NULL_HANDLE;
+VkQueue presentQueue = VK_NULL_HANDLE;
 VkSwapchainKHR swapchain = VK_NULL_HANDLE;
 VkRenderPass renderPass = VK_NULL_HANDLE;
 VkPipelineLayout graphicsPipelineLayout = VK_NULL_HANDLE;
@@ -58,6 +59,7 @@ VkSemaphore renderFinished = VK_NULL_HANDLE;
 VkFence frameFence = VK_NULL_HANDLE;
 ANativeWindow* nativeWindow = nullptr;
 uint32_t queueFamily = UINT32_MAX;
+uint32_t presentQueueFamily = UINT32_MAX;
 uint32_t imageCount = 0;
 VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
 VkExtent2D swapchainExtent{};
@@ -200,6 +202,7 @@ void destroyBackend() {
     physicalDevice = VK_NULL_HANDLE;
     device = VK_NULL_HANDLE;
     graphicsQueue = VK_NULL_HANDLE;
+    presentQueue = VK_NULL_HANDLE;
     swapchain = VK_NULL_HANDLE;
     renderPass = VK_NULL_HANDLE;
     graphicsPipelineLayout = VK_NULL_HANDLE;
@@ -218,6 +221,7 @@ void destroyBackend() {
     frameFence = VK_NULL_HANDLE;
     nativeWindow = nullptr;
     queueFamily = UINT32_MAX;
+    presentQueueFamily = UINT32_MAX;
     imageCount = 0;
     swapchainFormat = VK_FORMAT_UNDEFINED;
     swapchainExtent = {};
@@ -797,11 +801,11 @@ std::string drawFrame() {
     present.swapchainCount = 1;
     present.pSwapchains = &swapchain;
     present.pImageIndices = &imageIndex;
-    result = vkQueuePresentKHR(graphicsQueue, &present);
-    // Este backend de diagnóstico mantém apenas um frame em voo. A fence
-    // confirma a submissão, mas não garante que a apresentação já consumiu
-    // renderFinished; aguardar a fila evita reutilizar o semáforo cedo demais.
-    const VkResult presentIdle = vkQueueWaitIdle(graphicsQueue);
+    result = vkQueuePresentKHR(presentQueue, &present);
+    // Este backend de diagnostico mantem apenas um frame em voo. Esperar a
+    // fila de apresentacao garante que renderFinished foi consumido antes
+    // de reutilizar o semaforo no proximo frame.
+    const VkResult presentIdle = vkQueueWaitIdle(presentQueue);
     if (presentIdle != VK_SUCCESS)
         return errorText("vkQueueWaitIdle(present)", presentIdle);
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
@@ -932,10 +936,9 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     // Snapdragon-first: Qualcomm identifica Adreno pelo vendorID 0x5143.
-    // Enumeramos todas as GPUs elegiveis e escolhemos a melhor candidata,
-    // em vez de aceitar cegamente a primeira GPU retornada pelo loader.
-    // GPUs nao Qualcomm permanecem como fallback temporario; a otimizacao
-    // especifica para Mali fica fora desta etapa.
+    // A fila de graficos e a fila de apresentacao podem ser diferentes.
+    // O Vulkan permite essa configuracao; exigir uma unica fila rejeita
+    // dispositivos validos sem necessidade.
     bool selected = false;
     int bestDeviceScore = -1;
     VkPhysicalDeviceProperties selectedProperties{};
@@ -949,10 +952,19 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         std::vector<VkQueueFamilyProperties> families(familyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.data());
 
+        uint32_t candidateGraphicsFamily = UINT32_MAX;
+        uint32_t candidatePresentFamily = UINT32_MAX;
+        int graphicsScore = -1;
         for (uint32_t i = 0; i < familyCount; ++i) {
-            if (!families[i].queueCount ||
-                !(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))
-                continue;
+            if (!families[i].queueCount) continue;
+
+            if (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+                int score = (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) ? 10 : 0;
+                if (score > graphicsScore) {
+                    graphicsScore = score;
+                    candidateGraphicsFamily = i;
+                }
+            }
 
             VkBool32 canPresent = VK_FALSE;
             const VkResult presentResult =
@@ -966,33 +978,38 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
                 vulkanLog("QUEUE_PRESENT_QUERY_FAILED", detail.str().c_str());
                 continue;
             }
-            if (!canPresent) {
-                std::ostringstream detail;
-                detail << "device=" << candidateProperties.deviceName
-                       << " queueFamily=" << i
-                       << " suporta GRAPHICS mas nao PRESENT";
-                vulkanLog("QUEUE_PRESENT_UNSUPPORTED", detail.str().c_str());
-                continue;
-            }
+            if (canPresent && candidatePresentFamily == UINT32_MAX)
+                candidatePresentFamily = i;
+        }
 
-            int score = 0;
-            if (candidateProperties.vendorID == 0x5143U) score += 10000; // Qualcomm / Adreno
-            if (candidateProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
-                score += 500;
-            else if (candidateProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
-                score += 250;
-            if (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) score += 50;
-            if (score > bestDeviceScore) {
-                bestDeviceScore = score;
-                physicalDevice = candidate;
-                queueFamily = i;
-                selectedProperties = candidateProperties;
-                selected = true;
-            }
+        if (candidateGraphicsFamily == UINT32_MAX ||
+            candidatePresentFamily == UINT32_MAX)
+            continue;
+
+        // Preferir a mesma fila reduz sincronizacao entre filas, mas nao e
+        // requisito de compatibilidade.
+        int score = 0;
+        if (candidateProperties.vendorID == 0x5143U) score += 10000;
+        if (candidateProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+            score += 500;
+        else if (candidateProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+            score += 250;
+        if (families[candidateGraphicsFamily].queueFlags & VK_QUEUE_COMPUTE_BIT)
+            score += 50;
+        if (candidateGraphicsFamily == candidatePresentFamily) score += 25;
+
+        if (score > bestDeviceScore) {
+            bestDeviceScore = score;
+            physicalDevice = candidate;
+            queueFamily = candidateGraphicsFamily;
+            presentQueueFamily = candidatePresentFamily;
+            selectedProperties = candidateProperties;
+            selected = true;
         }
     }
     if (!selected) {
-        const std::string message = "ERRO: nenhuma fila Vulkan suporta graphics e present.";
+        const std::string message =
+            "ERRO: GPU Vulkan sem fila GRAPHICS ou fila PRESENT compativel com a Surface.";
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
@@ -1002,8 +1019,9 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         std::ostringstream detail;
         detail << "GPU selecionada: " << selectedProperties.deviceName
                << " vendorID=0x" << std::hex << selectedProperties.vendorID
-               << " deviceID=0x" << selectedProperties.deviceID
-               << " queueFamily=" << std::dec << queueFamily;
+               << " deviceID=0x" << selectedProperties.deviceID << std::dec
+               << " graphicsQueueFamily=" << queueFamily
+               << " presentQueueFamily=" << presentQueueFamily;
         vulkanLog("GPU_SELECTED", detail.str().c_str());
     }
     VkPhysicalDeviceFeatures supportedFeatures{};
@@ -1034,14 +1052,23 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     }
 
     const float priority = 1.0f;
-    VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-    queueInfo.queueFamilyIndex = queueFamily;
-    queueInfo.queueCount = 1;
-    queueInfo.pQueuePriorities = &priority;
+    std::array<VkDeviceQueueCreateInfo, 2> queueInfos{};
+    queueInfos[0].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    queueInfos[0].queueFamilyIndex = queueFamily;
+    queueInfos[0].queueCount = 1;
+    queueInfos[0].pQueuePriorities = &priority;
+    uint32_t queueInfoCount = 1;
+    if (presentQueueFamily != queueFamily) {
+        queueInfos[1].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+        queueInfos[1].queueFamilyIndex = presentQueueFamily;
+        queueInfos[1].queueCount = 1;
+        queueInfos[1].pQueuePriorities = &priority;
+        queueInfoCount = 2;
+    }
     const char* swapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-    deviceInfo.queueCreateInfoCount = 1;
-    deviceInfo.pQueueCreateInfos = &queueInfo;
+    deviceInfo.queueCreateInfoCount = queueInfoCount;
+    deviceInfo.pQueueCreateInfos = queueInfos.data();
     deviceInfo.enabledExtensionCount = 1;
     deviceInfo.ppEnabledExtensionNames = &swapchainExtension;
     vulkanLog("CREATE_DEVICE", gpuName.c_str());
@@ -1052,6 +1079,7 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         return env->NewStringUTF(message.c_str());
     }
     vkGetDeviceQueue(device, queueFamily, 0, &graphicsQueue);
+    vkGetDeviceQueue(device, presentQueueFamily, 0, &presentQueue);
 
     VkSurfaceCapabilitiesKHR caps{};
     result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &caps);
@@ -1206,7 +1234,14 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     swapInfo.imageExtent = swapchainExtent;
     swapInfo.imageArrayLayers = 1;
     swapInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    swapInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    const uint32_t queueFamilyIndices[] = {queueFamily, presentQueueFamily};
+    if (queueFamily != presentQueueFamily) {
+        swapInfo.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
+        swapInfo.queueFamilyIndexCount = 2;
+        swapInfo.pQueueFamilyIndices = queueFamilyIndices;
+    } else {
+        swapInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
     swapInfo.preTransform = caps.currentTransform;
     swapInfo.compositeAlpha = alpha;
     swapInfo.presentMode = presentMode;
