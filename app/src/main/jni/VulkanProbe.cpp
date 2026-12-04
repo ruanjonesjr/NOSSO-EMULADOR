@@ -1168,13 +1168,13 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
     std::ostringstream out;
     out << "VULKAN_ANDROID_INICIALIZADO\n";
     out << "GPU: " << gpuName << "\n";
-    out << "Vulkan API do driver: " << VK_VERSION_MAJOR(properties.apiVersion) << "."
-        << VK_VERSION_MINOR(properties.apiVersion) << "." << VK_VERSION_PATCH(properties.apiVersion) << "\n";
-    out << "Driver version: " << properties.driverVersion
-        << " | vendorID: 0x" << std::hex << properties.vendorID
-        << " | deviceID: 0x" << properties.deviceID << std::dec << "\n";
+    out << "Vulkan API do driver: " << VK_VERSION_MAJOR(selectedProperties.apiVersion) << "."
+        << VK_VERSION_MINOR(selectedProperties.apiVersion) << "." << VK_VERSION_PATCH(selectedProperties.apiVersion) << "\n";
+    out << "Driver version: " << selectedProperties.driverVersion
+        << " | vendorID: 0x" << std::hex << selectedProperties.vendorID
+        << " | deviceID: 0x" << selectedProperties.deviceID << std::dec << "\n";
     out << "Tipo de GPU: ";
-    switch (properties.deviceType) {
+    switch (selectedProperties.deviceType) {
         case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: out << "integrada"; break;
         case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: out << "dedicada"; break;
         case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: out << "virtual"; break;
