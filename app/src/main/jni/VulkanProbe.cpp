@@ -875,35 +875,57 @@ Java_com_ruanjonesjr_nossoemulador_MainActivity_nativeStart(
         return env->NewStringUTF(message.c_str());
     }
 
+    // Snapdragon-first: Qualcomm identifica Adreno pelo vendorID 0x5143.
+    // Enumeramos todas as GPUs elegiveis e escolhemos a melhor candidata,
+    // em vez de aceitar cegamente a primeira GPU retornada pelo loader.
+    // GPUs nao Qualcomm permanecem como fallback temporario; a otimizacao
+    // especifica para Mali fica fora desta etapa.
     bool selected = false;
+    int bestDeviceScore = -1;
+    VkPhysicalDeviceProperties selectedProperties{};
     for (VkPhysicalDevice candidate : physicalDevices) {
+        VkPhysicalDeviceProperties candidateProperties{};
+        vkGetPhysicalDeviceProperties(candidate, &candidateProperties);
+
         uint32_t familyCount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, nullptr);
+        if (familyCount == 0) continue;
         std::vector<VkQueueFamilyProperties> families(familyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.data());
+
         for (uint32_t i = 0; i < familyCount; ++i) {
+            if (!families[i].queueCount ||
+                !(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+                continue;
+
             VkBool32 canPresent = VK_FALSE;
             const VkResult presentResult =
                 vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, surface, &canPresent);
-            if (presentResult == VK_SUCCESS && families[i].queueCount &&
-                (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && canPresent) {
+            if (presentResult != VK_SUCCESS || !canPresent) continue;
+
+            int score = 0;
+            if (candidateProperties.vendorID == 0x5143U) score += 10000; // Qualcomm / Adreno
+            if (candidateProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+                score += 500;
+            else if (candidateProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+                score += 250;
+            if (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) score += 50;
+            if (score > bestDeviceScore) {
+                bestDeviceScore = score;
                 physicalDevice = candidate;
                 queueFamily = i;
+                selectedProperties = candidateProperties;
                 selected = true;
-                break;
             }
         }
-        if (selected) break;
     }
     if (!selected) {
-        const std::string message = "ERRO: nenhuma fila suporta graphics e present.";
+        const std::string message = "ERRO: nenhuma fila Vulkan suporta graphics e present.";
         destroyBackend();
         return env->NewStringUTF(message.c_str());
     }
 
-    VkPhysicalDeviceProperties properties{};
-    vkGetPhysicalDeviceProperties(physicalDevice, &properties);
-    gpuName = properties.deviceName;
+    gpuName = selectedProperties.deviceName;
     VkPhysicalDeviceFeatures supportedFeatures{};
     vkGetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
 
