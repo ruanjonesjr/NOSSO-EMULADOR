@@ -28,6 +28,8 @@ FormatInfo formatInfo(uint32_t format) noexcept {
         case 0x18: return {2, 1}; // R8G8
         case 0x1B: return {1, 2}; // R16
         case 0x1D: return {1, 1}; // R8
+        case 0x2F: return {4, 1}; // A8B8G8R8 packed bytes
+        case 0x33: return {4, 1}; // X8B8G8R8 packed bytes
         case 0x32: return {2, 1}; // G8R8
         case 0x34: return {1, 1}; // A8
         default: return {};

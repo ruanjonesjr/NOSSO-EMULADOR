@@ -509,6 +509,44 @@ void testNormalizedIntegerVertexFormats() {
             "unsupported float-width and format combinations fail safely");
 }
 
+
+void testPackedRgbaVertexFormats() {
+    nosso::Maxwell3DEngine::DrawCommand command{};
+    command.assembledIndices = {0, 1, 2};
+    command.vertexAttributes.push_back({0, 0, 0, 0x2F, 2, 4, true, false});
+    nosso::Maxwell3DEngine::VertexStream stream{};
+    stream.slot = 0;
+    stream.firstVertex = 0;
+    stream.stride = 4;
+    stream.data = {
+        0x10, 0x40, 0x80, 0xFF,
+        0xFF, 0x80, 0x40, 0x20,
+        0x00, 0x00, 0x00, 0xFF
+    };
+    command.vertexStreams.push_back(stream);
+    std::vector<std::array<float, 4>> decoded;
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded.size() == 96,
+            "packed four-channel byte attributes decode");
+    require(decoded[0][0] > 0.06f && decoded[0][0] < 0.07f &&
+            decoded[0][1] > 0.24f && decoded[0][1] < 0.26f &&
+            decoded[0][2] > 0.49f && decoded[0][2] < 0.51f &&
+            decoded[0][3] == 1.0f,
+            "packed RGBA bytes normalize channel-by-channel");
+
+    command.vertexAttributes[0] = {0, 0, 0, 0x33, 4, 4, true, false};
+    require(nosso::MaxwellVertexDecoder::decode(command, decoded),
+            "four-channel unsigned packed format also decodes");
+    require(decoded[1][0] == 1.0f &&
+            decoded[1][3] > 0.12f && decoded[1][3] < 0.13f,
+            "packed unsigned channels preserve values and order");
+
+    command.vertexAttributes[0] = {0, 0, 0, 0x2F, 7, 4, true, false};
+    require(!nosso::MaxwellVertexDecoder::decode(command, decoded) &&
+            decoded.empty(),
+            "packed byte format rejects unsupported floating-point interpretation");
+}
+
 }
 int main() {
     testPushbufferToMaxwellDraw();
@@ -519,6 +557,7 @@ int main() {
     testPrimitiveAssembly();
     testMaxwellFloatVertexDecode();
     testNormalizedIntegerVertexFormats();
+    testPackedRgbaVertexFormats();
     testDrawPacketForwardsColorNormalAndTexcoord();
     testDrawPacketBuildsPointLineAndTriangleLists();
     testDrawPacketRejectsMissingOrMalformedPosition();
